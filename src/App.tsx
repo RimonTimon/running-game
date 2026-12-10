@@ -274,6 +274,16 @@ export default function App() {
         setLobbyBusy(null);
         setRoomError(msg);
       },
+      onRoomClosed: (reason) => {
+        setLobbyBusy(null);
+        setRoom(null);
+        setRoomError(reason);
+        setLocalIds([]);
+        if (screenRef.current !== 'TITLE') {
+          setScreen('LOBBY');
+          screenRef.current = 'LOBBY';
+        }
+      },
       onRaceStart: (cId, pid, snap) => {
         soundEngine.unlock();
         setMode('online');
@@ -286,7 +296,7 @@ export default function App() {
           id: sr.id,
           slot: sr.slot,
           name: sr.name,
-          isBot: sr.isBot,
+          isBot: Boolean(sr.isBot),
         }));
         const w = createRaceWorld(cId, initSpecs);
         applySnapshotToWorld(w, snap);
@@ -594,8 +604,9 @@ export default function App() {
   };
 
   const handleBackToMenu = () => {
-    if (mode === 'online' && room) {
+    if (mode === 'online') {
       netRef.current?.leaveRoom();
+      setLobbyBusy(null);
       setRoom(null);
     }
     setLocalIds([]);
@@ -658,7 +669,10 @@ export default function App() {
           onUpdateConfig={(cId, bots) => netRef.current?.updateRoomConfig(cId, bots)}
           onStartRace={() => netRef.current?.startRace()}
           onBack={() => {
+            netRef.current?.leaveRoom();
             setLobbyBusy(null);
+            setRoom(null);
+            setRoomError(null);
             setScreen('TITLE');
             screenRef.current = 'TITLE';
           }}

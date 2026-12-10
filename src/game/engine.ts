@@ -1111,49 +1111,57 @@ export function buildWorldSnapshot(world: RaceWorld): WorldSnapshot {
     time: Math.round(world.time * 1000) / 1000,
     phase: world.phase,
     countdown: Math.round(world.countdown * 100) / 100,
-    racers: world.racers.map((r): NetRacerSnap => ({
-      id: r.id,
-      slot: r.slot,
-      name: r.name,
-      color: r.color,
-      accent: r.accent,
-      accessory: r.accessory,
-      isBot: r.isBot,
-      x: r1(r.x),
-      y: r1(r.y),
-      vx: r1(r.vx),
-      vy: r1(r.vy),
-      facing: r.facing,
-      grounded: r.grounded,
-      onLadder: r.onLadder,
-      diveTimer: r1(r.diveTimer),
-      invulnTimer: r1(r.invulnTimer),
-      runCycle: r1(r.runCycle),
-      climbCycle: r1(r.climbCycle),
-      squashX: Math.round(r.squashX * 100) / 100,
-      squashY: Math.round(r.squashY * 100) / 100,
-      gunCharge: Math.round(r.gunCharge),
-      gunAmmo: r.gunAmmo,
-      ragdoll: r.ragdoll,
-      ragdollTimer: r1(r.ragdollTimer),
-      ragdollNodes: r.ragdoll
-        ? r.ragdollNodes.flatMap((n) => [r1(n.x), r1(n.y)])
-        : [],
-      checkpointIndex: r.checkpointIndex,
-      finished: r.finished,
-      finishTime: r.finishTime !== null ? Math.round(r.finishTime * 100) / 100 : null,
-      finishRank: r.finishRank,
-      bonks: r.bonks,
-    })),
-    crumbles: Object.values(world.crumbles).map((c) => ({
-      id: c.id,
-      state: c.state,
-      timer: r1(c.timer),
-    })),
-    trampolines: Object.values(world.trampolines).map((t) => ({
-      id: t.id,
-      compress: Math.round(t.compress * 100) / 100,
-    })),
+    racers: world.racers.map((r): NetRacerSnap => {
+      const snap: NetRacerSnap = {
+        id: r.id,
+        slot: r.slot,
+        name: r.name,
+        x: r1(r.x),
+        y: r1(r.y),
+        vx: r1(r.vx),
+        vy: r1(r.vy),
+        facing: r.facing,
+        runCycle: r1(r.runCycle),
+        gunCharge: Math.round(r.gunCharge),
+      };
+      if (r.isBot) snap.isBot = true;
+      if (r.grounded) snap.grounded = true;
+      if (r.onLadder) {
+        snap.onLadder = true;
+        snap.climbCycle = r1(r.climbCycle);
+      }
+      if (r.diveTimer > 0.01) snap.diveTimer = r1(r.diveTimer);
+      if (r.invulnTimer > 0.01) snap.invulnTimer = r1(r.invulnTimer);
+      const sx = Math.round(r.squashX * 100) / 100;
+      const sy = Math.round(r.squashY * 100) / 100;
+      if (sx !== 1) snap.squashX = sx;
+      if (sy !== 1) snap.squashY = sy;
+      if (r.gunAmmo > 0) snap.gunAmmo = r.gunAmmo;
+      if (r.ragdoll) {
+        snap.ragdoll = true;
+        snap.ragdollTimer = r1(r.ragdollTimer);
+        snap.ragdollNodes = r.ragdollNodes.flatMap((n) => [r1(n.x), r1(n.y)]);
+      }
+      if (r.checkpointIndex >= 0) snap.checkpointIndex = r.checkpointIndex;
+      if (r.finished) snap.finished = true;
+      if (r.finishTime !== null) snap.finishTime = Math.round(r.finishTime * 100) / 100;
+      if (r.finishRank !== null) snap.finishRank = r.finishRank;
+      if (r.bonks > 0) snap.bonks = r.bonks;
+      return snap;
+    }),
+    crumbles: Object.values(world.crumbles)
+      .filter((c) => c.state !== 'intact')
+      .map((c) => ({
+        id: c.id,
+        state: c.state,
+        timer: r1(c.timer),
+      })),
+    trampolines: Object.values(world.trampolines)
+      .filter((t) => t.compress > 0.01)
+      .map((t) => ({
+        id: t.id,
+        compress: Math.round(t.compress * 100) / 100,
+      })),
     barrels: world.barrels.map((b) => ({
       id: b.id,
       x: r1(b.x),
@@ -1199,8 +1207,16 @@ export function applySnapshotToWorld(world: RaceWorld, snap: WorldSnapshot) {
     };
   }
 
+  for (const p of course.platforms) {
+    if (p.kind === 'crumble') {
+      world.crumbles[p.id] = { id: p.id, state: 'intact', timer: 0 };
+    }
+  }
   for (const c of snap.crumbles) {
     world.crumbles[c.id] = { id: c.id, state: c.state, timer: c.timer };
+  }
+  for (const tr of course.trampolines) {
+    world.trampolines[tr.id] = { id: tr.id, compress: 0 };
   }
   for (const t of snap.trampolines) {
     world.trampolines[t.id] = { id: t.id, compress: t.compress };
@@ -1230,15 +1246,34 @@ export function applySnapshotToWorld(world: RaceWorld, snap: WorldSnapshot) {
   const byId = new Map(world.racers.map((r) => [r.id, r]));
   world.racers = snap.racers.map((sr) => {
     const existing = byId.get(sr.id);
+    const rawNodes = sr.ragdollNodes ?? [];
     const nodes: RagdollNode[] = [];
-    for (let i = 0; i + 1 < sr.ragdollNodes.length; i += 2) {
+    for (let i = 0; i + 1 < rawNodes.length; i += 2) {
       nodes.push({
-        x: sr.ragdollNodes[i],
-        y: sr.ragdollNodes[i + 1],
-        ox: sr.ragdollNodes[i],
-        oy: sr.ragdollNodes[i + 1],
+        x: rawNodes[i],
+        y: rawNodes[i + 1],
+        ox: rawNodes[i],
+        oy: rawNodes[i + 1],
       });
     }
+
+    const preset = RACER_PRESETS[sr.slot % RACER_PRESETS.length];
+    const isBot = Boolean(sr.isBot);
+    const grounded = Boolean(sr.grounded);
+    const onLadder = Boolean(sr.onLadder);
+    const diveTimer = sr.diveTimer ?? 0;
+    const invulnTimer = sr.invulnTimer ?? 0;
+    const climbCycle = sr.climbCycle ?? 0;
+    const squashX = sr.squashX ?? 1;
+    const squashY = sr.squashY ?? 1;
+    const gunAmmo = sr.gunAmmo ?? 0;
+    const ragdoll = Boolean(sr.ragdoll);
+    const ragdollTimer = sr.ragdollTimer ?? 0;
+    const checkpointIndex = sr.checkpointIndex ?? -1;
+    const finished = Boolean(sr.finished);
+    const finishTime = sr.finishTime ?? null;
+    const finishRank = sr.finishRank ?? null;
+    const bonks = sr.bonks ?? 0;
 
     if (existing) {
       // Smooth blend unless big teleport (respawn)
@@ -1249,26 +1284,26 @@ export function applySnapshotToWorld(world: RaceWorld, snap: WorldSnapshot) {
       existing.vx = sr.vx;
       existing.vy = sr.vy;
       existing.facing = sr.facing;
-      existing.grounded = sr.grounded;
-      existing.onLadder = sr.onLadder;
-      existing.diveTimer = sr.diveTimer;
-      existing.invulnTimer = sr.invulnTimer;
+      existing.grounded = grounded;
+      existing.onLadder = onLadder;
+      existing.diveTimer = diveTimer;
+      existing.invulnTimer = invulnTimer;
       existing.runCycle = sr.runCycle;
-      existing.climbCycle = sr.climbCycle;
-      existing.squashX = sr.squashX;
-      existing.squashY = sr.squashY;
+      existing.climbCycle = climbCycle;
+      existing.squashX = squashX;
+      existing.squashY = squashY;
       existing.gunCharge = sr.gunCharge;
-      existing.gunAmmo = sr.gunAmmo;
-      existing.ragdoll = sr.ragdoll;
-      existing.ragdollTimer = sr.ragdollTimer;
+      existing.gunAmmo = gunAmmo;
+      existing.ragdoll = ragdoll;
+      existing.ragdollTimer = ragdollTimer;
       existing.ragdollNodes = nodes;
-      existing.checkpointIndex = sr.checkpointIndex;
-      existing.finished = sr.finished;
-      existing.finishTime = sr.finishTime;
-      existing.finishRank = sr.finishRank;
-      existing.bonks = sr.bonks;
+      existing.checkpointIndex = checkpointIndex;
+      existing.finished = finished;
+      existing.finishTime = finishTime;
+      existing.finishRank = finishRank;
+      existing.bonks = bonks;
       existing.name = sr.name;
-      existing.isBot = sr.isBot;
+      existing.isBot = isBot;
       return existing;
     }
 
@@ -1276,17 +1311,17 @@ export function applySnapshotToWorld(world: RaceWorld, snap: WorldSnapshot) {
       id: sr.id,
       slot: sr.slot,
       name: sr.name,
-      color: sr.color,
-      accent: sr.accent,
-      accessory: sr.accessory,
-      isBot: sr.isBot,
+      color: sr.color ?? preset.color,
+      accent: sr.accent ?? preset.accent,
+      accessory: sr.accessory ?? preset.accessory,
+      isBot,
       x: sr.x,
       y: sr.y,
       vx: sr.vx,
       vy: sr.vy,
       facing: sr.facing,
-      grounded: sr.grounded,
-      onLadder: sr.onLadder,
+      grounded,
+      onLadder,
       ladderId: null,
       ladderCooldown: 0,
       coyoteTimer: 0,
@@ -1295,27 +1330,27 @@ export function applySnapshotToWorld(world: RaceWorld, snap: WorldSnapshot) {
       prevJumpHeld: false,
       prevDiveHeld: false,
       prevShootHeld: false,
-      diveTimer: sr.diveTimer,
+      diveTimer,
       diveCooldown: 0,
-      invulnTimer: sr.invulnTimer,
-      squashX: sr.squashX,
-      squashY: sr.squashY,
+      invulnTimer,
+      squashX,
+      squashY,
       runCycle: sr.runCycle,
-      climbCycle: sr.climbCycle,
+      climbCycle,
       gunCharge: sr.gunCharge,
-      gunAmmo: sr.gunAmmo,
+      gunAmmo,
       gunCooldown: 0,
       maxReachedX: sr.x,
-      ragdoll: sr.ragdoll,
-      ragdollTimer: sr.ragdollTimer,
+      ragdoll,
+      ragdollTimer,
       ragdollNodes: nodes,
-      checkpointIndex: sr.checkpointIndex,
+      checkpointIndex,
       respawnX: sr.x,
       respawnY: sr.y,
-      finished: sr.finished,
-      finishTime: sr.finishTime,
-      finishRank: sr.finishRank,
-      bonks: sr.bonks,
+      finished,
+      finishTime,
+      finishRank,
+      bonks,
       aiJumpCooldown: 0,
       aiStuckTimer: 0,
       aiLastX: sr.x,
