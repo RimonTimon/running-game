@@ -69,7 +69,7 @@ function saveBestTime(courseId: string, time: number, current: Record<string, nu
 }
 
 function createDemoWorld(courseId: string): RaceWorld {
-  const specs: RacerSetupSpec[] = RACER_PRESETS.map((p, idx) => ({
+  const specs: RacerSetupSpec[] = RACER_PRESETS.slice(0, 6).map((p, idx) => ({
     id: `demo_${idx}`,
     slot: idx,
     name: p.nameEn,
@@ -82,7 +82,7 @@ function createDemoWorld(courseId: string): RaceWorld {
 }
 
 function emptyInput(): PlayerInput {
-  return { left: false, right: false, up: false, down: false, jump: false, dive: false };
+  return { left: false, right: false, up: false, down: false, jump: false, dive: false, shoot: false };
 }
 
 export default function App() {
@@ -107,6 +107,8 @@ export default function App() {
     raceTime: 0,
     racers: [],
     primaryRank: 1,
+    gunCharge: 0,
+    gunAmmo: 0,
   });
 
   // Mutable simulation refs isolated from React render cycle
@@ -200,6 +202,7 @@ export default function App() {
 
     const primaryId = localIdsRef.current[0];
     const primaryRank = (primaryId && rankById.get(primaryId)) || 1;
+    const primaryRacer = primaryId ? world.racers.find((r) => r.id === primaryId) : undefined;
     const raceTime = world.phase === 'countdown' ? 0 : Math.max(0, world.time - 3.1);
 
     setHud({
@@ -209,33 +212,27 @@ export default function App() {
       raceTime,
       racers: summaries,
       primaryRank,
+      gunCharge: primaryRacer?.gunCharge ?? 0,
+      gunAmmo: primaryRacer?.gunAmmo ?? 0,
     });
   }, []);
 
   const startOfflineRace = useCallback(
-    (targetMode: GameMode, targetCourseId: string) => {
+    (targetCourseId: string) => {
       soundEngine.unlock();
-      setMode(targetMode);
-      modeRef.current = targetMode;
+      setMode('single');
+      modeRef.current = 'single';
 
-      const specs: RacerSetupSpec[] = [];
-      if (targetMode === 'local2p') {
-        specs.push(
-          { id: 'p1', slot: 0, name: UI.p1Label, isBot: false },
-          { id: 'p2', slot: 1, name: UI.p2Label, isBot: false },
-          { id: 'bot_2', slot: 2, name: RACER_PRESETS[2].nameEn, isBot: true },
-          { id: 'bot_3', slot: 3, name: RACER_PRESETS[3].nameEn, isBot: true }
-        );
-        setLocalIds(['p1', 'p2']);
-      } else {
-        specs.push(
-          { id: 'p1', slot: 0, name: UI.youLabel, isBot: false },
-          { id: 'bot_1', slot: 1, name: RACER_PRESETS[1].nameEn, isBot: true },
-          { id: 'bot_2', slot: 2, name: RACER_PRESETS[2].nameEn, isBot: true },
-          { id: 'bot_3', slot: 3, name: RACER_PRESETS[3].nameEn, isBot: true }
-        );
-        setLocalIds(['p1']);
-      }
+      const specs: RacerSetupSpec[] = [
+        { id: 'p1', slot: 0, name: UI.youLabel, isBot: false },
+        ...RACER_PRESETS.slice(1, 6).map((preset, i) => ({
+          id: `bot_${i + 1}`,
+          slot: i + 1,
+          name: preset.nameEn,
+          isBot: true,
+        })),
+      ];
+      setLocalIds(['p1']);
 
       const w = createRaceWorld(targetCourseId, specs);
       worldRef.current = w;
@@ -343,29 +340,6 @@ export default function App() {
     const touch = touchInputRef.current;
     const held = (code: string) => keys.has(code);
 
-    if (modeRef.current === 'local2p') {
-      const p1Up = held('KeyW');
-      const p2Up = held('ArrowUp');
-      return {
-        p1: {
-          left: held('KeyA'),
-          right: held('KeyD'),
-          up: p1Up,
-          down: held('KeyS'),
-          jump: p1Up || held('Space'),
-          dive: held('ShiftLeft') || held('KeyE') || held('KeyF'),
-        },
-        p2: {
-          left: held('ArrowLeft'),
-          right: held('ArrowRight'),
-          up: p2Up,
-          down: held('ArrowDown'),
-          jump: p2Up || held('Numpad0'),
-          dive: held('ShiftRight') || held('Enter') || held('Slash'),
-        },
-      };
-    }
-
     const up = held('KeyW') || held('ArrowUp') || touch.up;
     const primary: PlayerInput = {
       left: held('KeyA') || held('ArrowLeft') || touch.left,
@@ -374,6 +348,7 @@ export default function App() {
       down: held('KeyS') || held('ArrowDown') || touch.down,
       jump: held('Space') || up || touch.jump,
       dive: held('ShiftLeft') || held('ShiftRight') || held('KeyE') || held('KeyK') || touch.dive,
+      shoot: held('KeyF') || held('KeyX') || held('KeyJ') || touch.shoot,
     };
 
     const pid = localIdsRef.current[0] ?? 'p1';
@@ -419,7 +394,7 @@ export default function App() {
 
       if (screenRef.current === 'TITLE' && (e.code === 'Enter' || e.code === 'Space')) {
         e.preventDefault();
-        startOfflineRace('single', courseIdRef.current);
+        startOfflineRace(courseIdRef.current);
         return;
       }
 
@@ -633,7 +608,7 @@ export default function App() {
     if (mode === 'online') {
       netRef.current?.startRace();
     } else {
-      startOfflineRace(mode, courseId);
+      startOfflineRace(courseId);
     }
   };
 
@@ -655,9 +630,8 @@ export default function App() {
           onToggleMute={handleToggleMute}
           courseId={courseId}
           onSelectCourse={setCourseId}
-          onPlaySolo={() => startOfflineRace('single', courseId)}
+          onPlaySolo={() => startOfflineRace(courseId)}
           onOpenMultiplayer={handleOpenMultiplayer}
-          onPlayLocal2P={() => startOfflineRace('local2p', courseId)}
           bestTimes={bestTimes}
         />
       )}

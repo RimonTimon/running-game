@@ -12,6 +12,7 @@ import {
   ArrowUp,
   Zap,
   Gamepad2,
+  Crosshair,
 } from 'lucide-react';
 import { UI } from '../game/i18n.ts';
 import type {
@@ -44,6 +45,8 @@ export interface HudSnapshot {
   raceTime: number;
   racers: HudRacerSummary[];
   primaryRank: number;
+  gunCharge: number;
+  gunAmmo: number;
 }
 
 interface GameHudProps {
@@ -105,54 +108,54 @@ export function GameHud({
   return (
     <div className="fixed inset-0 z-20 pointer-events-none flex flex-col justify-between p-2.5 sm:p-4">
       {/* Top Perimeter Strip: Works cleanly on small phones, tablets, and desktops */}
-      <div className="flex items-center justify-between gap-2 sm:gap-3 w-full max-w-5xl mx-auto">
-        {/* Left: Rank & Tabular Race Timer */}
-        <div className="flex items-center gap-2 sm:gap-3 px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl bg-white border-2 border-slate-900 shadow-[0_3px_0_#0f172a] shrink-0">
-          <div className="flex items-baseline gap-0.5 sm:gap-1">
-            <span className="font-display font-extrabold text-base sm:text-xl text-slate-900 leading-none">
-              {UI.rankSuffix(hud.primaryRank)}
-            </span>
-            <span className="text-[11px] sm:text-xs font-bold text-slate-500">
-              /{hud.racers.length}
+      <div className="w-full max-w-5xl mx-auto flex flex-col items-center gap-1.5">
+        <div className="flex items-center justify-between gap-2 sm:gap-3 w-full">
+          {/* Left: Rank & Tabular Race Timer */}
+          <div className="flex items-center gap-2 sm:gap-3 px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl bg-white border-2 border-slate-900 shadow-[0_3px_0_#0f172a] shrink-0">
+            <div className="flex items-baseline gap-0.5 sm:gap-1">
+              <span className="font-display font-extrabold text-base sm:text-xl text-slate-900 leading-none">
+                {UI.rankSuffix(hud.primaryRank)}
+              </span>
+              <span className="text-[11px] sm:text-xs font-bold text-slate-500">
+                /{hud.racers.length}
+              </span>
+            </div>
+            <div className="w-px h-4 sm:h-5 bg-slate-200" aria-hidden="true" />
+            <span className="font-mono-num font-bold text-xs sm:text-base text-slate-900">
+              {hud.raceTime.toFixed(1)}s
             </span>
           </div>
-          <div className="w-px h-4 sm:h-5 bg-slate-200" aria-hidden="true" />
-          <span className="font-mono-num font-bold text-xs sm:text-base text-slate-900">
-            {hud.raceTime.toFixed(1)}s
-          </span>
-        </div>
 
-        {/* Center: Live Mini-Course Progress Bar (visible on ALL screen sizes!) */}
-        <div className="flex flex-1 max-w-md flex-col gap-1 px-2.5 sm:px-4 py-1.5 sm:py-2 rounded-xl bg-white border-2 border-slate-900 shadow-[0_3px_0_#0f172a] min-w-0">
-          <div className="flex items-center justify-between text-[10px] sm:text-[11px] font-bold text-slate-600">
-            <span className="truncate">{hud.courseName}</span>
-            <Flag className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-slate-900 shrink-0 ml-1" />
-          </div>
-          <div className="relative h-2 sm:h-2.5 bg-slate-200 rounded-full border border-slate-300">
-            {hud.racers.map((r) => (
-              <div
-                key={r.id}
-                style={{
-                  transform: `translateX(${Math.round(r.progress * 100)}%)`,
-                  left: 0,
-                  width: '100%',
-                }}
-                className="absolute top-1/2 -translate-y-1/2 pointer-events-none transition-transform duration-100"
-              >
+          {/* Center: Live Mini-Course Progress Bar (visible on ALL screen sizes!) */}
+          <div className="flex flex-1 max-w-md flex-col gap-1 px-2.5 sm:px-4 py-1.5 sm:py-2 rounded-xl bg-white border-2 border-slate-900 shadow-[0_3px_0_#0f172a] min-w-0">
+            <div className="flex items-center justify-between text-[10px] sm:text-[11px] font-bold text-slate-600">
+              <span className="truncate">{hud.courseName}</span>
+              <Flag className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-slate-900 shrink-0 ml-1" />
+            </div>
+            <div className="relative h-2 sm:h-2.5 bg-slate-200 rounded-full border border-slate-300">
+              {hud.racers.map((r) => (
                 <div
-                  style={{ backgroundColor: r.color }}
-                  className={`-ml-1.5 sm:-ml-2 rounded-full border-2 border-slate-900 ${
-                    r.isLocal ? 'w-3.5 h-3.5 sm:w-4 sm:h-4 -mt-0.5 z-10' : 'w-2.5 h-2.5 sm:w-3 sm:h-3 opacity-90'
-                  }`}
-                />
-              </div>
-            ))}
+                  key={r.id}
+                  style={{
+                    transform: `translateX(${Math.round(r.progress * 100)}%)`,
+                    left: 0,
+                    width: '100%',
+                  }}
+                  className="absolute top-1/2 -translate-y-1/2 pointer-events-none transition-transform duration-100"
+                >
+                  <div
+                    style={{ backgroundColor: r.color }}
+                    className={`-ml-1.5 sm:-ml-2 rounded-full border-2 border-slate-900 ${
+                      r.isLocal ? 'w-3.5 h-3.5 sm:w-4 sm:h-4 -mt-0.5 z-10' : 'w-2.5 h-2.5 sm:w-3 sm:h-3 opacity-90'
+                    }`}
+                  />
+                </div>
+              ))}
+            </div>
           </div>
-        </div>
 
-        {/* Right: Touch Toggle (non-local2p), Sound & Pause Controls */}
-        <div className="flex items-center gap-1.5 sm:gap-2 pointer-events-auto shrink-0">
-          {mode !== 'local2p' && (
+          {/* Right: Touch Toggle, Sound & Pause Controls */}
+          <div className="flex items-center gap-1.5 sm:gap-2 pointer-events-auto shrink-0">
             <button
               type="button"
               onClick={onToggleTouchControls}
@@ -166,24 +169,68 @@ export function GameHud({
             >
               <Gamepad2 className="w-4 h-4" />
             </button>
-          )}
-          <button
-            type="button"
-            onClick={onToggleMute}
-            aria-label={muted ? UI.soundOff : UI.soundOn}
-            className="flex items-center justify-center w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-white hover:bg-amber-50 border-2 border-slate-900 text-slate-900 shadow-[0_3px_0_#0f172a] active:translate-y-0.5 cursor-pointer"
-          >
-            {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-          </button>
-          <button
-            type="button"
-            onClick={screen === 'PAUSED' ? onResume : onPause}
-            aria-label={UI.paused}
-            className="flex items-center justify-center w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-white hover:bg-amber-50 border-2 border-slate-900 text-slate-900 shadow-[0_3px_0_#0f172a] active:translate-y-0.5 cursor-pointer"
-          >
-            {screen === 'PAUSED' ? <Play className="w-4 h-4" /> : <Pause className="w-4 h-4" />}
-          </button>
+            <button
+              type="button"
+              onClick={onToggleMute}
+              aria-label={muted ? UI.soundOff : UI.soundOn}
+              className="flex items-center justify-center w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-white hover:bg-amber-50 border-2 border-slate-900 text-slate-900 shadow-[0_3px_0_#0f172a] active:translate-y-0.5 cursor-pointer"
+            >
+              {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+            </button>
+            <button
+              type="button"
+              onClick={screen === 'PAUSED' ? onResume : onPause}
+              aria-label={UI.paused}
+              className="flex items-center justify-center w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-white hover:bg-amber-50 border-2 border-slate-900 text-slate-900 shadow-[0_3px_0_#0f172a] active:translate-y-0.5 cursor-pointer"
+            >
+              {screen === 'PAUSED' ? <Play className="w-4 h-4" /> : <Pause className="w-4 h-4" />}
+            </button>
+          </div>
         </div>
+
+        {/* Blaster Unlock Charge / Live 3-Shot Ammo Indicator */}
+        {screen === 'PLAYING' && hud.phase === 'racing' && (
+          <div
+            className={`flex items-center gap-2 px-3 py-1 rounded-xl border-2 border-slate-900 shadow-[0_3px_0_#0f172a] transition-colors ${
+              hud.gunAmmo > 0 ? 'bg-orange-500 text-white' : 'bg-white/95 text-slate-900'
+            }`}
+          >
+            <Crosshair
+              className={`w-3.5 h-3.5 shrink-0 ${
+                hud.gunAmmo > 0 ? 'text-yellow-200' : 'text-orange-500'
+              }`}
+            />
+            {hud.gunAmmo > 0 ? (
+              <>
+                <span className="font-display font-extrabold text-xs tracking-wide">
+                  {UI.blasterReady} [F]
+                </span>
+                <div className="flex items-center gap-1">
+                  {[0, 1, 2].map((idx) => (
+                    <span
+                      key={idx}
+                      className={`w-2.5 h-2.5 rounded-full border border-slate-900 ${
+                        idx < hud.gunAmmo ? 'bg-yellow-300' : 'bg-orange-900/40'
+                      }`}
+                    />
+                  ))}
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="w-20 sm:w-28 h-2 bg-slate-200 rounded-full overflow-hidden border border-slate-300">
+                  <div
+                    style={{ width: `${Math.min(100, Math.max(0, hud.gunCharge))}%` }}
+                    className="h-full bg-orange-500 transition-[width] duration-100"
+                  />
+                </div>
+                <span className="font-mono-num font-bold text-[11px] text-slate-700 w-8 text-right">
+                  {Math.floor(hud.gunCharge)}%
+                </span>
+              </>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Center Countdown or Brief Finish Celebration Banner */}
@@ -204,48 +251,61 @@ export function GameHud({
       )}
 
       {/* Multi-Touch Responsive On-Screen Controls (Phones & Tablets, or toggled on) */}
-      {screen === 'PLAYING' && mode !== 'local2p' && showTouchControls && (
+      {screen === 'PLAYING' && showTouchControls && (
         <div className="flex items-end justify-between w-full pb-1 sm:pb-2 pointer-events-auto select-none">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2">
             <button
               type="button"
               {...bindTouch('left')}
               aria-label="Move Left"
-              className="w-13 h-13 sm:w-15 sm:h-15 rounded-2xl bg-white/90 border-2 border-slate-900 shadow-[0_3px_0_#0f172a] flex items-center justify-center text-slate-900 active:bg-amber-200 touch-none"
+              className="w-12 h-12 sm:w-15 sm:h-15 rounded-2xl bg-white/90 border-2 border-slate-900 shadow-[0_3px_0_#0f172a] flex items-center justify-center text-slate-900 active:bg-amber-200 touch-none"
             >
-              <ArrowLeft className="w-6 h-6" />
+              <ArrowLeft className="w-5 h-5 sm:w-6 sm:h-6" />
             </button>
             <button
               type="button"
               {...bindTouch('up')}
               aria-label={UI.climbHint}
-              className="w-13 h-13 sm:w-15 sm:h-15 rounded-2xl bg-amber-300/95 border-2 border-slate-900 shadow-[0_3px_0_#0f172a] flex items-center justify-center text-slate-900 active:bg-amber-400 touch-none"
+              className="w-12 h-12 sm:w-15 sm:h-15 rounded-2xl bg-amber-300/95 border-2 border-slate-900 shadow-[0_3px_0_#0f172a] flex items-center justify-center text-slate-900 active:bg-amber-400 touch-none"
             >
-              <ArrowUp className="w-6 h-6" />
+              <ArrowUp className="w-5 h-5 sm:w-6 sm:h-6" />
             </button>
             <button
               type="button"
               {...bindTouch('right')}
               aria-label="Move Right"
-              className="w-13 h-13 sm:w-15 sm:h-15 rounded-2xl bg-white/90 border-2 border-slate-900 shadow-[0_3px_0_#0f172a] flex items-center justify-center text-slate-900 active:bg-amber-200 touch-none"
+              className="w-12 h-12 sm:w-15 sm:h-15 rounded-2xl bg-white/90 border-2 border-slate-900 shadow-[0_3px_0_#0f172a] flex items-center justify-center text-slate-900 active:bg-amber-200 touch-none"
             >
-              <ArrowRight className="w-6 h-6" />
+              <ArrowRight className="w-5 h-5 sm:w-6 sm:h-6" />
             </button>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2">
+            <button
+              type="button"
+              {...bindTouch('shoot')}
+              aria-label={UI.fireHint}
+              className={`w-12 h-12 sm:w-15 sm:h-15 rounded-2xl border-2 border-slate-900 shadow-[0_3px_0_#0f172a] flex flex-col items-center justify-center font-display font-extrabold text-[10px] leading-tight touch-none transition-colors ${
+                hud.gunAmmo > 0
+                  ? 'bg-orange-500 text-white active:bg-orange-400'
+                  : 'bg-white/70 text-slate-400 opacity-75'
+              }`}
+            >
+              <Crosshair className="w-5 h-5" />
+              <span>{hud.gunAmmo > 0 ? `×${hud.gunAmmo}` : `${Math.floor(hud.gunCharge)}%`}</span>
+            </button>
             <button
               type="button"
               {...bindTouch('dive')}
               aria-label={UI.diveHint}
-              className="w-13 h-13 sm:w-15 sm:h-15 rounded-2xl bg-sky-400/95 border-2 border-slate-900 shadow-[0_3px_0_#0f172a] flex items-center justify-center text-slate-950 font-bold active:bg-sky-300 touch-none"
+              className="w-12 h-12 sm:w-15 sm:h-15 rounded-2xl bg-sky-400/95 border-2 border-slate-900 shadow-[0_3px_0_#0f172a] flex items-center justify-center text-slate-950 font-bold active:bg-sky-300 touch-none"
             >
-              <Zap className="w-6 h-6" />
+              <Zap className="w-5 h-5 sm:w-6 sm:h-6" />
             </button>
             <button
               type="button"
               {...bindTouch('jump')}
               aria-label="Jump"
-              className="w-15 h-15 sm:w-17 sm:h-17 rounded-2xl bg-emerald-400/95 border-2 border-slate-900 shadow-[0_3px_0_#0f172a] flex items-center justify-center text-slate-950 font-display font-extrabold text-xs sm:text-sm active:bg-emerald-300 touch-none"
+              className="w-14 h-14 sm:w-17 sm:h-17 rounded-2xl bg-emerald-400/95 border-2 border-slate-900 shadow-[0_3px_0_#0f172a] flex items-center justify-center text-slate-950 font-display font-extrabold text-xs sm:text-sm active:bg-emerald-300 touch-none"
             >
               JUMP
             </button>
@@ -310,7 +370,7 @@ export function GameHud({
               )}
             </div>
 
-            <div className="space-y-2 mb-4">
+            <div className="space-y-2 mb-4 max-h-[42dvh] overflow-y-auto pr-1">
               {sortedResults.map((r) => (
                 <div
                   key={r.id}

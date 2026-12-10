@@ -36,6 +36,10 @@ const DIVE_SPEED = 475;
 const DIVE_DURATION = 0.34;
 const DIVE_COOLDOWN = 1.05;
 const STAIR_STEP_HEIGHT = 24;
+const GUN_AMMO_PER_UNLOCK = 3;
+const GUN_SHOT_COOLDOWN = 0.24;
+const BULLET_SPEED = 740;
+const GUN_HIT_RAGDOLL_DURATION = 2.45;
 
 // 8-node Verlet stickman ragdoll structure:
 // 0: head, 1: neck, 2: torsoMid, 3: pelvis, 4: lHand, 5: rHand, 6: lFoot, 7: rFoot
@@ -77,11 +81,11 @@ export function createRaceWorld(courseId: string, specs: RacerSetupSpec[]): Race
     trampolines[tr.id] = { id: tr.id, compress: 0 };
   }
 
-  const skillTable = [0.68, 0.62, 0.56, 0.72];
+  const skillTable = [0.68, 0.63, 0.58, 0.72, 0.65, 0.6, 0.7, 0.56];
 
   const racers: RacerState[] = specs.map((spec, idx) => {
     const preset = RACER_PRESETS[spec.slot % RACER_PRESETS.length];
-    const startX = course.spawnX + idx * 34;
+    const startX = course.spawnX + idx * 24;
     const startY = course.spawnY;
     return {
       id: spec.id,
@@ -105,6 +109,7 @@ export function createRaceWorld(courseId: string, specs: RacerSetupSpec[]): Race
       jumpsLeft: 2,
       prevJumpHeld: false,
       prevDiveHeld: false,
+      prevShootHeld: false,
       diveTimer: 0,
       diveCooldown: 0,
       invulnTimer: 0,
@@ -112,6 +117,10 @@ export function createRaceWorld(courseId: string, specs: RacerSetupSpec[]): Race
       squashY: 1,
       runCycle: idx * 1.1,
       climbCycle: 0,
+      gunCharge: 25,
+      gunAmmo: 0,
+      gunCooldown: 0,
+      maxReachedX: startX,
       ragdoll: false,
       ragdollTimer: 0,
       ragdollNodes: [],
@@ -141,6 +150,8 @@ export function createRaceWorld(courseId: string, specs: RacerSetupSpec[]): Race
     trampolines,
     barrels: [],
     nextBarrelId: 1,
+    bullets: [],
+    nextBulletId: 1,
     finishOrder: [],
     finishClockAfterWinner: 0,
     events: [],
@@ -187,7 +198,7 @@ export function triggerRagdoll(
   impulseX: number,
   impulseY: number,
   duration: number,
-  eventKind: 'bonk' | 'tackle' = 'bonk',
+  eventKind: 'bonk' | 'tackle' | 'gun_hit' = 'bonk',
   popText?: string
 ) {
   if (racer.finished || racer.invulnTimer > 0) return;
@@ -322,7 +333,7 @@ export function stepRaceWorld(
   const resolvedInputs: Record<string, PlayerInput> = {};
   for (const r of world.racers) {
     if (world.phase === 'countdown') {
-      resolvedInputs[r.id] = { left: false, right: false, up: false, down: false, jump: false, dive: false };
+      resolvedInputs[r.id] = { left: false, right: false, up: false, down: false, jump: false, dive: false, shoot: false };
     } else if (r.isBot || r.finished) {
       resolvedInputs[r.id] = computeAiInput(r, course, world, dt);
     } else {
@@ -333,6 +344,7 @@ export function stepRaceWorld(
         down: false,
         jump: false,
         dive: false,
+        shoot: false,
       };
     }
   }
@@ -340,6 +352,9 @@ export function stepRaceWorld(
   for (const r of world.racers) {
     stepRacer(r, resolvedInputs[r.id], course, world, dt);
   }
+
+  // 6b. Step & resolve Blaster Gun bullets
+  updateBullets(world, course, dt);
 
   // 7. Racer-vs-Racer collisions (shoving & dive tackles!)
   resolveRacerInteractions(world);
@@ -410,6 +425,17 @@ function stepRacer(
   r.invulnTimer = Math.max(0, r.invulnTimer - dt);
   r.ladderCooldown = Math.max(0, r.ladderCooldown - dt);
   r.diveCooldown = Math.max(0, r.diveCooldown - dt);
+  r.gunCooldown = Math.max(0, r.gunCooldown - dt);
+
+  // Blaster Gun unlock charge: fills smoothly as racer progresses forward
+  if (world.phase === 'racing' && !r.finished && r.gunAmmo <= 0) {
+    let gain = dt * 5.4;
+    if (r.x > r.maxReachedX) {
+      gain += (r.x - r.maxReachedX) * 0.048;
+      r.maxReachedX = r.x;
+    }
+    addGunCharge(world, r, gain);
+  }
 
   // Relax squash & stretch smoothly back to 1
   r.squashX += (1 - r.squashX) * Math.min(1, dt * 14);
@@ -422,8 +448,52 @@ function stepRacer(
 
   const jumpJustPressed = input.jump && !r.prevJumpHeld;
   const diveJustPressed = input.dive && !r.prevDiveHeld;
+  const shootPressed = input.shoot;
   r.prevJumpHeld = input.jump;
   r.prevDiveHeld = input.dive;
+  r.prevShootHeld = input.shoot;
+
+  // Fire unlocked Blaster Gun (2-3 rapid shots!)
+  if (
+    shootPressed &&
+    r.gunAmmo > 0 &&
+    r.gunCooldown <= 0 &&
+    !r.onLadder &&
+    world.phase === 'racing' &&
+    !r.finished
+  ) {
+    const dir = input.left ? -1 : input.right ? 1 : r.facing;
+    r.facing = dir;
+    r.gunAmmo -= 1;
+    r.gunCooldown = GUN_SHOT_COOLDOWN;
+    if (r.gunAmmo <= 0) {
+      r.gunCharge = 0;
+    }
+    const muzzleX = r.x + dir * 22;
+    const muzzleY = r.y - 6;
+    world.bullets.push({
+      id: world.nextBulletId++,
+      ownerId: r.id,
+      color: r.color,
+      x: muzzleX,
+      y: muzzleY,
+      vx: dir * BULLET_SPEED,
+      vy: -22,
+      age: 0,
+    });
+    // Funny little recoil kick
+    r.vx -= dir * 48;
+    r.squashX = 0.84;
+    r.squashY = 1.16;
+    pushEvent(world, {
+      kind: 'shoot',
+      x: muzzleX,
+      y: muzzleY,
+      color: r.color,
+      racerId: r.id,
+      text: 'PEW!',
+    });
+  }
 
   if (jumpJustPressed) {
     r.jumpBufferTimer = JUMP_BUFFER_TIME;
@@ -711,6 +781,7 @@ function stepRacer(
       r.jumpsLeft = 1;
       r.squashX = 0.68;
       r.squashY = 1.42;
+      addGunCharge(world, r, 10);
       const rt = world.trampolines[tr.id];
       if (rt) rt.compress = 1;
       pushEvent(world, {
@@ -986,6 +1057,7 @@ function resolveCheckpointsAndFinish(world: RaceWorld, course: CourseDef) {
         r.checkpointIndex = i;
         r.respawnX = cp.x;
         r.respawnY = cp.y - 40;
+        addGunCharge(world, r, 24);
         pushEvent(world, {
           kind: 'checkpoint',
           x: cp.x,
@@ -1060,6 +1132,8 @@ export function buildWorldSnapshot(world: RaceWorld): WorldSnapshot {
       climbCycle: r1(r.climbCycle),
       squashX: Math.round(r.squashX * 100) / 100,
       squashY: Math.round(r.squashY * 100) / 100,
+      gunCharge: Math.round(r.gunCharge),
+      gunAmmo: r.gunAmmo,
       ragdoll: r.ragdoll,
       ragdollTimer: r1(r.ragdollTimer),
       ragdollNodes: r.ragdoll
@@ -1086,6 +1160,14 @@ export function buildWorldSnapshot(world: RaceWorld): WorldSnapshot {
       y: r1(b.y),
       radius: b.radius,
       angle: Math.round(b.angle * 100) / 100,
+    })),
+    bullets: world.bullets.map((b) => ({
+      id: b.id,
+      color: b.color,
+      x: r1(b.x),
+      y: r1(b.y),
+      vx: r1(b.vx),
+      vy: r1(b.vy),
     })),
     finishOrder: world.finishOrder,
     events: world.events,
@@ -1133,6 +1215,16 @@ export function applySnapshotToWorld(world: RaceWorld, snap: WorldSnapshot) {
     angle: b.angle,
     age: 0,
   }));
+  world.bullets = (snap.bullets ?? []).map((b) => ({
+    id: b.id,
+    ownerId: '',
+    color: b.color,
+    x: b.x,
+    y: b.y,
+    vx: b.vx,
+    vy: b.vy,
+    age: 0,
+  }));
 
   // Smoothly reconcile racers
   const byId = new Map(world.racers.map((r) => [r.id, r]));
@@ -1165,6 +1257,8 @@ export function applySnapshotToWorld(world: RaceWorld, snap: WorldSnapshot) {
       existing.climbCycle = sr.climbCycle;
       existing.squashX = sr.squashX;
       existing.squashY = sr.squashY;
+      existing.gunCharge = sr.gunCharge;
+      existing.gunAmmo = sr.gunAmmo;
       existing.ragdoll = sr.ragdoll;
       existing.ragdollTimer = sr.ragdollTimer;
       existing.ragdollNodes = nodes;
@@ -1200,6 +1294,7 @@ export function applySnapshotToWorld(world: RaceWorld, snap: WorldSnapshot) {
       jumpsLeft: 2,
       prevJumpHeld: false,
       prevDiveHeld: false,
+      prevShootHeld: false,
       diveTimer: sr.diveTimer,
       diveCooldown: 0,
       invulnTimer: sr.invulnTimer,
@@ -1207,6 +1302,10 @@ export function applySnapshotToWorld(world: RaceWorld, snap: WorldSnapshot) {
       squashY: sr.squashY,
       runCycle: sr.runCycle,
       climbCycle: sr.climbCycle,
+      gunCharge: sr.gunCharge,
+      gunAmmo: sr.gunAmmo,
+      gunCooldown: 0,
+      maxReachedX: sr.x,
       ragdoll: sr.ragdoll,
       ragdollTimer: sr.ragdollTimer,
       ragdollNodes: nodes,
@@ -1252,6 +1351,11 @@ export function stepClientInterpolation(world: RaceWorld, dt: number) {
     }
   }
 
+  for (const b of world.bullets) {
+    b.x += b.vx * dt;
+    b.y += b.vy * dt;
+  }
+
   for (const r of world.racers) {
     if (r.ragdoll) {
       for (const n of r.ragdollNodes) {
@@ -1286,4 +1390,74 @@ export function respawnRacerAtCheckpoint(r: RacerState) {
   r.ladderId = null;
   r.invulnTimer = 0.9;
 }
+
+function addGunCharge(world: RaceWorld, r: RacerState, amount: number) {
+  if (r.gunAmmo > 0 || r.finished) return;
+  r.gunCharge = Math.min(100, r.gunCharge + amount);
+  if (r.gunCharge >= 100) {
+    r.gunAmmo = GUN_AMMO_PER_UNLOCK;
+    pushEvent(world, {
+      kind: 'gun_unlock',
+      x: r.x,
+      y: r.y - 34,
+      color: '#F97316',
+      racerId: r.id,
+      text: 'BLASTER x3!',
+    });
+  }
+}
+
+const FUNNY_HIT_POPS = ['ZAPPED!', 'GOTCHA!', 'OOPS!', 'BONKED!'];
+
+function updateBullets(world: RaceWorld, course: CourseDef, dt: number) {
+  for (let i = world.bullets.length - 1; i >= 0; i--) {
+    const b = world.bullets[i];
+    b.age += dt;
+    b.vy += 120 * dt; // light comedic dart arc
+    b.x += b.vx * dt;
+    b.y += b.vy * dt;
+
+    let remove = b.age > 1.35 || b.y > course.fallLimitY;
+
+    // Collide with solid platforms
+    if (!remove) {
+      for (const p of course.platforms) {
+        const rect = getPlatformRect(p, world);
+        if (!rect.active) continue;
+        if (b.x >= rect.x && b.x <= rect.x + rect.w && b.y >= rect.y && b.y <= rect.y + rect.h) {
+          remove = true;
+          break;
+        }
+      }
+    }
+
+    // Collide with rival stickmen -> hilarious 2.45s ragdoll knockdown!
+    if (!remove) {
+      for (const r of world.racers) {
+        if (r.id === b.ownerId || r.finished || r.invulnTimer > 0) continue;
+        const dist = Math.hypot(r.x - b.x, r.y - b.y);
+        if (dist < 26) {
+          const dir = b.vx >= 0 ? 1 : -1;
+          const pop = FUNNY_HIT_POPS[b.id % FUNNY_HIT_POPS.length];
+          triggerRagdoll(
+            world,
+            r,
+            dir * 310,
+            -350,
+            GUN_HIT_RAGDOLL_DURATION,
+            'gun_hit',
+            pop
+          );
+          remove = true;
+          break;
+        }
+      }
+    }
+
+    if (remove) {
+      world.bullets.splice(i, 1);
+    }
+  }
+}
+
 

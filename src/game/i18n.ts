@@ -1,8 +1,7 @@
 export const UI = {
   subtitle: '2D Stickman Ragdoll Race',
-  controlsHint: 'WASD / Arrows Move & Climb · Space Jump (x2) · Shift Dive · R Respawn · Esc Pause',
-  controlsHint2P: 'P1: WASD + Shift Dive · P2: Arrows + Enter Dive · Esc Pause',
-  lobbyTitle: 'Friends Multiplayer',
+  controlsHint: 'WASD / Arrows Move & Climb · Space Jump (x2) · F Blaster Gun · Shift Dive · R Respawn · Esc Pause',
+  lobbyTitle: 'Friends Multiplayer (Up to 8)',
   createRoom: 'Create Room',
   joinRoom: 'Join',
   enterCode: 'CODE',
@@ -10,8 +9,8 @@ export const UI = {
   copyCode: 'Copy Code',
   copyLink: 'Copy Link',
   copied: 'Copied!',
-  waitingFriends: 'No login needed — share this 4-letter code with friends',
-  fillBots: 'Fill empty slots with AI bots',
+  waitingFriends: 'No login needed — invite up to 7 friends with this 4-letter code',
+  fillBots: 'Fill up to 6 racers with AI bots',
   hostTag: 'Host',
   youTag: 'You',
   botSlot: 'AI Bot',
@@ -19,7 +18,12 @@ export const UI = {
   waitingHost: 'Waiting for host to start...',
   leaveRoom: 'Leave',
   connecting: 'Connecting...',
-  rankSuffix: (r: number) => (r === 1 ? '1st' : r === 2 ? '2nd' : r === 3 ? '3rd' : '4th'),
+  rankSuffix: (r: number) => {
+    if (r === 1) return '1st';
+    if (r === 2) return '2nd';
+    if (r === 3) return '3rd';
+    return `${r}th`;
+  },
   paused: 'Paused',
   resume: 'Resume',
   restart: 'Restart',
@@ -30,16 +34,15 @@ export const UI = {
   playAgain: 'Play Again',
   bonksLabel: 'Bonks',
   optionalName: 'Nickname (optional)',
-  playSolo: 'Play Solo (vs 3 AI)',
-  playFriends: 'Friends via Code',
-  playLocal2P: 'Local 2-Player',
+  playSolo: 'Play Solo (vs 5 AI)',
+  playFriends: 'Play with Friends (Code)',
   finishedBanner: 'FINISH!',
   youLabel: 'You',
-  p1Label: 'Player 1',
-  p2Label: 'Player 2',
   soundOn: 'Sound On',
   soundOff: 'Muted',
   diveHint: 'Dive',
   climbHint: 'Climb',
+  fireHint: 'Fire Blaster',
+  blasterReady: 'BLASTER',
   touchControlsToggle: 'Toggle touch controls',
 };

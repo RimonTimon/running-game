@@ -60,6 +60,15 @@ class SoundEngine {
       case 'finish':
         this.playFanfare(ctx, 0.32);
         break;
+      case 'shoot':
+        this.playShoot(ctx, vol * 0.28);
+        break;
+      case 'gun_unlock':
+        this.playGunUnlock(ctx, vol * 0.3);
+        break;
+      case 'gun_hit':
+        this.playGunHit(ctx, vol * 0.42);
+        break;
     }
   }
 
@@ -197,6 +206,68 @@ class SoundEngine {
       osc.start(t);
       osc.stop(t + dur + 0.03);
     });
+  }
+
+  private playShoot(ctx: AudioContext, gainVal: number) {
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(860, now);
+    osc.frequency.exponentialRampToValueAtTime(210, now + 0.11);
+    gain.gain.setValueAtTime(gainVal * 0.65, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.13);
+  }
+
+  private playGunUnlock(ctx: AudioContext, gainVal: number) {
+    const notes = [587.33, 880, 1174.66];
+    const now = ctx.currentTime;
+    notes.forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      const t = now + i * 0.055;
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(gainVal, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.2);
+    });
+  }
+
+  private playGunHit(ctx: AudioContext, gainVal: number) {
+    const now = ctx.currentTime;
+    // Funny electric zap + cartoon bonk
+    const zap = ctx.createOscillator();
+    const zapGain = ctx.createGain();
+    zap.type = 'sawtooth';
+    zap.frequency.setValueAtTime(680, now);
+    zap.frequency.exponentialRampToValueAtTime(92, now + 0.22);
+    zapGain.gain.setValueAtTime(gainVal * 0.75, now);
+    zapGain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+    zap.connect(zapGain);
+    zapGain.connect(ctx.destination);
+    zap.start(now);
+    zap.stop(now + 0.25);
+
+    const wobble = ctx.createOscillator();
+    const wGain = ctx.createGain();
+    wobble.type = 'triangle';
+    wobble.frequency.setValueAtTime(220, now + 0.04);
+    wobble.frequency.exponentialRampToValueAtTime(460, now + 0.12);
+    wobble.frequency.exponentialRampToValueAtTime(140, now + 0.28);
+    wGain.gain.setValueAtTime(gainVal * 0.65, now + 0.04);
+    wGain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+    wobble.connect(wGain);
+    wGain.connect(ctx.destination);
+    wobble.start(now + 0.04);
+    wobble.stop(now + 0.31);
   }
 }
 

@@ -6,6 +6,7 @@ import { WebSocketServer, WebSocket } from 'ws';
 import { COURSES } from './src/game/courses.ts';
 import { buildWorldSnapshot, createRaceWorld, stepRaceWorld } from './src/game/engine.ts';
 import {
+  MAX_PLAYERS,
   RACER_PRESETS,
   type GameEvent,
   type LobbyPlayerInfo,
@@ -46,7 +47,7 @@ const clients = new Map<string, ConnectedClient>();
 let nextClientSeq = 1;
 
 function emptyInput(): PlayerInput {
-  return { left: false, right: false, up: false, down: false, jump: false, dive: false };
+  return { left: false, right: false, up: false, down: false, jump: false, dive: false, shoot: false };
 }
 
 function generateRoomCode(): string {
@@ -108,7 +109,7 @@ function broadcastRoomState(room: RoomInstance) {
 
 function assignFreeSlot(room: RoomInstance): number {
   const used = new Set(Array.from(room.clients.values()).map((c) => c.slot));
-  for (let s = 0; s < 4; s++) {
+  for (let s = 0; s < MAX_PLAYERS; s++) {
     if (!used.has(s)) return s;
   }
   return 0;
@@ -125,7 +126,8 @@ function startRoomRace(room: RoomInstance) {
   }
 
   if (room.fillWithBots) {
-    for (let s = 0; s < 4; s++) {
+    const targetCount = Math.max(6, specs.length);
+    for (let s = 0; s < MAX_PLAYERS && specs.length < targetCount; s++) {
       if (!usedSlots.has(s)) {
         const preset = RACER_PRESETS[s % RACER_PRESETS.length];
         specs.push({
@@ -134,6 +136,7 @@ function startRoomRace(room: RoomInstance) {
           name: `${preset.nameEn} (AI)`,
           isBot: true,
         });
+        usedSlots.add(s);
       }
     }
   }
@@ -256,8 +259,8 @@ async function startServer() {
           sendJson(ws, { type: 'room:error', message: `Room ${rawCode} not found.` });
           return;
         }
-        if (room.clients.size >= 4) {
-          sendJson(ws, { type: 'room:error', message: 'Room is full (max 4 players).' });
+        if (room.clients.size >= MAX_PLAYERS) {
+          sendJson(ws, { type: 'room:error', message: `Room is full (max ${MAX_PLAYERS} players).` });
           return;
         }
         if (room.status === 'racing') {
@@ -305,6 +308,7 @@ async function startServer() {
           down: Boolean(msg.down),
           jump: Boolean(msg.jump),
           dive: Boolean(msg.dive),
+          shoot: Boolean(msg.shoot),
         };
       }
     });

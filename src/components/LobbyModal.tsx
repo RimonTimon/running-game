@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { ArrowLeft, Check, Copy, Link2, Play, Plus, LogIn, Crown, Bot } from 'lucide-react';
 import { COURSES } from '../game/courses.ts';
 import { UI } from '../game/i18n.ts';
-import { RACER_PRESETS, type RoomStatePayload } from '../game/types.ts';
+import { MAX_PLAYERS, RACER_PRESETS, type RoomStatePayload } from '../game/types.ts';
 import { RacerAvatar } from './RacerAvatar.tsx';
 
 interface LobbyModalProps {
@@ -158,57 +158,79 @@ export function LobbyModal({
               </div>
             </div>
 
-            <p className="text-xs text-slate-500 font-medium">{UI.waitingFriends}</p>
-
-            {/* 4 Racer Slots */}
-            <div className="grid grid-cols-2 gap-2">
-              {[0, 1, 2, 3].map((slotIdx) => {
-                const player = room.players.find((p) => p.slot === slotIdx);
-                const preset = RACER_PRESETS[slotIdx];
-                const isBotPreview = !player && room.fillWithBots;
-
-                return (
-                  <div
-                    key={slotIdx}
-                    className={`flex items-center gap-2 p-2 rounded-xl border-2 ${
-                      player
-                        ? 'bg-white border-slate-900'
-                        : isBotPreview
-                        ? 'bg-slate-50 border-slate-300 border-dashed'
-                        : 'bg-slate-50/50 border-slate-200 border-dashed opacity-55'
-                    }`}
-                  >
-                    <RacerAvatar color={preset.color} accessory={preset.accessory} size={30} />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1 font-bold text-xs sm:text-sm text-slate-900 truncate">
-                        {player ? (
-                          <>
-                            <span className="truncate">{player.name}</span>
-                            {player.isHost && <Crown className="w-3.5 h-3.5 text-amber-500 shrink-0" />}
-                          </>
-                        ) : isBotPreview ? (
-                          <span className="flex items-center gap-1 text-slate-500">
-                            <Bot className="w-3.5 h-3.5 shrink-0" />
-                            <span>{UI.botSlot}</span>
-                          </span>
-                        ) : (
-                          <span className="text-slate-400">---</span>
-                        )}
-                      </div>
-                      <div className="text-[11px] text-slate-500">
-                        {player
-                          ? player.id === playerId
-                            ? `${UI.youTag}${player.isHost ? ` · ${UI.hostTag}` : ''}`
-                            : player.isHost
-                            ? UI.hostTag
-                            : `P${slotIdx + 1}`
-                          : preset.nameEn}
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
+            <div className="flex items-center justify-between gap-2 text-xs text-slate-500 font-medium">
+              <span>{UI.waitingFriends}</span>
+              <span className="font-mono-num font-bold text-slate-900 shrink-0">
+                {room.players.length}/{MAX_PLAYERS}
+              </span>
             </div>
+
+            {/* Up to 8 Racer Slots */}
+            {(() => {
+              const usedSlots = new Set(room.players.map((p) => p.slot));
+              const botSlots = new Set<number>();
+              if (room.fillWithBots) {
+                const targetCount = Math.max(6, room.players.length);
+                let total = room.players.length;
+                for (let s = 0; s < MAX_PLAYERS && total < targetCount; s++) {
+                  if (!usedSlots.has(s)) {
+                    botSlots.add(s);
+                    total += 1;
+                  }
+                }
+              }
+
+              return (
+                <div className="grid grid-cols-2 gap-1.5 sm:gap-2 max-h-[34dvh] overflow-y-auto pr-0.5">
+                  {Array.from({ length: MAX_PLAYERS }, (_, slotIdx) => {
+                    const player = room.players.find((p) => p.slot === slotIdx);
+                    const preset = RACER_PRESETS[slotIdx % RACER_PRESETS.length];
+                    const isBotPreview = !player && botSlots.has(slotIdx);
+
+                    return (
+                      <div
+                        key={slotIdx}
+                        className={`flex items-center gap-2 p-2 rounded-xl border-2 ${
+                          player
+                            ? 'bg-white border-slate-900'
+                            : isBotPreview
+                            ? 'bg-slate-50 border-slate-300 border-dashed'
+                            : 'bg-slate-50/50 border-slate-200 border-dashed opacity-60'
+                        }`}
+                      >
+                        <RacerAvatar color={preset.color} accessory={preset.accessory} size={28} />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1 font-bold text-xs text-slate-900 truncate">
+                            {player ? (
+                              <>
+                                <span className="truncate">{player.name}</span>
+                                {player.isHost && <Crown className="w-3.5 h-3.5 text-amber-500 shrink-0" />}
+                              </>
+                            ) : isBotPreview ? (
+                              <span className="flex items-center gap-1 text-slate-500">
+                                <Bot className="w-3.5 h-3.5 shrink-0" />
+                                <span>{UI.botSlot}</span>
+                              </span>
+                            ) : (
+                              <span className="text-slate-400">Open Slot</span>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-slate-500">
+                            {player
+                              ? player.id === playerId
+                                ? `${UI.youTag}${player.isHost ? ` · ${UI.hostTag}` : ''}`
+                                : player.isHost
+                                ? UI.hostTag
+                                : `P${slotIdx + 1}`
+                              : preset.nameEn}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })()}
 
             {/* Course & Bot Fill */}
             <div className="space-y-2 pt-1 border-t border-slate-200">

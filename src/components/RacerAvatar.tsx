@@ -66,6 +66,51 @@ export function RacerAvatar({ color, accessory, size = 34 }: RacerAvatarProps) {
           strokeLinejoin="round"
         />
       )}
+      {accessory === 'tophat' && (
+        <>
+          <rect x="9.5" y="10" width="21" height="3.2" fill="#1E293B" stroke="#0F172A" strokeWidth="1.4" />
+          <rect x="13" y="2" width="14" height="8.5" fill="#1E293B" stroke="#0F172A" strokeWidth="1.4" />
+          <rect x="13.5" y="7.2" width="13" height="2.4" fill={color} />
+        </>
+      )}
+      {accessory === 'horns' && (
+        <>
+          <path
+            d="M16 12 Q10 8 11.5 3 Q15 7 12.5 13 Z"
+            fill="#F43F5E"
+            stroke="#0F172A"
+            strokeWidth="1.4"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M24 12 Q30 8 28.5 3 Q25 7 27.5 13 Z"
+            fill="#F43F5E"
+            stroke="#0F172A"
+            strokeWidth="1.4"
+            strokeLinejoin="round"
+          />
+        </>
+      )}
+      {accessory === 'halo' && (
+        <ellipse
+          cx="20"
+          cy="6"
+          rx="8"
+          ry="2.6"
+          fill="none"
+          stroke="#FACC15"
+          strokeWidth="2.8"
+        />
+      )}
+      {accessory === 'sunglasses' && (
+        <>
+          <rect x="12.5" y="16.5" width="6.5" height="4.8" rx="1.4" fill="#0F172A" />
+          <rect x="21" y="16.5" width="6.5" height="4.8" rx="1.4" fill="#0F172A" />
+          <line x1="19" y1="18.6" x2="21" y2="18.6" stroke="#0F172A" strokeWidth="1.8" />
+          <line x1="14" y1="18" x2="16" y2="20" stroke="#FFFFFF" strokeWidth="1.1" strokeLinecap="round" />
+          <line x1="22.5" y1="18" x2="24.5" y2="20" stroke="#FFFFFF" strokeWidth="1.1" strokeLinecap="round" />
+        </>
+      )}
     </svg>
   );
 }

@@ -97,6 +97,24 @@ export class RaceRenderer {
         }
         if (evt.text) this.spawnPop(evt.x, evt.y - 50, evt.text, '#F59E0B');
         this.shake = Math.max(this.shake, 8);
+      } else if (evt.kind === 'shoot') {
+        this.spawnBurst(evt.x, evt.y, 7, '#FB923C', 'spark', 200);
+        this.spawnBurst(evt.x, evt.y, 4, '#FEF08A', 'circle', 130);
+        if (evt.text) this.spawnPop(evt.x, evt.y - 20, evt.text, '#F97316');
+        if (isFocus) this.shake = Math.max(this.shake, 3);
+      } else if (evt.kind === 'gun_unlock') {
+        this.spawnBurst(evt.x, evt.y - 10, 14, '#FACC15', 'star', 240);
+        this.spawnBurst(evt.x, evt.y - 10, 8, '#F97316', 'spark', 200);
+        if (evt.text) this.spawnPop(evt.x, evt.y - 34, evt.text, '#EA580C');
+      } else if (evt.kind === 'gun_hit') {
+        this.spawnBurst(evt.x, evt.y, 18, '#FACC15', 'star', 310);
+        this.spawnBurst(evt.x, evt.y, 10, '#38BDF8', 'spark', 250);
+        this.spawnBurst(evt.x, evt.y, 6, evt.color ?? '#FB923C', 'circle', 180);
+        if (evt.text) this.spawnPop(evt.x, evt.y - 28, evt.text, '#F97316');
+        if (isFocus) {
+          this.shake = Math.max(this.shake, 13);
+          this.hitstopTimer = Math.max(this.hitstopTimer, 0.056);
+        }
       }
     }
   }
@@ -276,14 +294,27 @@ export class RaceRenderer {
     this.drawObstacles(ctx, course, world);
 
     // 8. Stickman Racers (bots first, local humans on top so never obscured)
+    let leaderId: string | null = null;
+    if (world.phase === 'racing' && world.racers.length > 1) {
+      let bestX = -Infinity;
+      for (const r of world.racers) {
+        if (!r.finished && r.x > bestX) {
+          bestX = r.x;
+          leaderId = r.id;
+        }
+      }
+    }
     const sortedRacers = [...world.racers].sort((a, b) => {
       const aLoc = localPlayerIds.has(a.id) ? 1 : 0;
       const bLoc = localPlayerIds.has(b.id) ? 1 : 0;
       return aLoc - bLoc;
     });
     for (const r of sortedRacers) {
-      this.drawStickman(ctx, r, world.time, localPlayerIds.has(r.id));
+      this.drawStickman(ctx, r, world.time, localPlayerIds.has(r.id), r.id === leaderId);
     }
+
+    // 8.5 Blaster Bolts
+    this.drawBullets(ctx, world);
 
     // 9. Particles & Comic Popups
     this.drawParticles(ctx);
@@ -934,28 +965,119 @@ export class RaceRenderer {
     }
   }
 
+  private drawBullets(ctx: CanvasRenderingContext2D, world: RaceWorld) {
+    if (!world.bullets || world.bullets.length === 0) return;
+    for (const b of world.bullets) {
+      if (b.x < this.viewLeft || b.x > this.viewRight || b.y < this.viewTop || b.y > this.viewBottom) {
+        continue;
+      }
+      const ang = Math.atan2(b.vy, b.vx);
+      ctx.save();
+      ctx.translate(b.x, b.y);
+      ctx.rotate(ang);
+
+      // Trailing energy streak
+      const grad = ctx.createLinearGradient(-28, 0, 8, 0);
+      grad.addColorStop(0, 'rgba(251, 146, 60, 0)');
+      grad.addColorStop(0.55, 'rgba(251, 146, 60, 0.72)');
+      grad.addColorStop(1, '#FEF08A');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.moveTo(-28, -3);
+      ctx.lineTo(6, -6);
+      ctx.lineTo(6, 6);
+      ctx.lineTo(-28, 3);
+      ctx.closePath();
+      ctx.fill();
+
+      // Main cartoon energy bolt capsule
+      ctx.fillStyle = '#F97316';
+      ctx.strokeStyle = '#0F172A';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.roundRect(-8, -5.5, 18, 11, 5.5);
+      ctx.fill();
+      ctx.stroke();
+
+      // Bright core highlight
+      ctx.fillStyle = '#FEF9C3';
+      ctx.beginPath();
+      ctx.ellipse(2, 0, 5.5, 2.6, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.restore();
+    }
+  }
+
+  private drawBlasterGun(
+    ctx: CanvasRenderingContext2D,
+    handX: number,
+    handY: number,
+    facing: 1 | -1,
+    ammo: number
+  ) {
+    ctx.save();
+    ctx.translate(handX, handY);
+    ctx.scale(facing, 1);
+
+    // Handle grip
+    ctx.fillStyle = '#334155';
+    ctx.strokeStyle = '#0F172A';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.roundRect(-3, 0, 6, 9, 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Chunky cartoon blaster barrel
+    ctx.fillStyle = '#F97316';
+    ctx.beginPath();
+    ctx.roundRect(-5, -7, 19, 9, 3);
+    ctx.fill();
+    ctx.stroke();
+
+    // Glowing muzzle tip
+    ctx.fillStyle = '#FEF08A';
+    ctx.beginPath();
+    ctx.roundRect(12, -5.5, 4.5, 6, 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Mini ammo indicator dots along top of barrel
+    for (let i = 0; i < Math.min(3, ammo); i++) {
+      ctx.fillStyle = '#38BDF8';
+      ctx.beginPath();
+      ctx.arc(-1 + i * 4.8, -3, 1.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+
   private drawStickman(
     ctx: CanvasRenderingContext2D,
     r: RacerState,
     time: number,
-    isLocalPlayer: boolean
+    isLocalPlayer: boolean,
+    isLeader: boolean
   ) {
     // Invulnerability blink after recovering from ragdoll
     if (r.invulnTimer > 0 && Math.floor(r.invulnTimer * 18) % 2 === 0) {
       ctx.save();
       ctx.globalAlpha = 0.52;
-      this.drawStickmanBody(ctx, r, time, isLocalPlayer);
+      this.drawStickmanBody(ctx, r, time, isLocalPlayer, isLeader);
       ctx.restore();
       return;
     }
-    this.drawStickmanBody(ctx, r, time, isLocalPlayer);
+    this.drawStickmanBody(ctx, r, time, isLocalPlayer, isLeader);
   }
 
   private drawStickmanBody(
     ctx: CanvasRenderingContext2D,
     r: RacerState,
     time: number,
-    isLocalPlayer: boolean
+    isLocalPlayer: boolean,
+    isLeader: boolean
   ) {
     ctx.save();
 
@@ -1133,8 +1255,27 @@ export class RaceRenderer {
         ctx.stroke();
       };
 
+      // Aim front arm forward when carrying a loaded blaster!
+      const holdingBlaster = !r.onLadder && !isDiving && r.gunAmmo > 0;
+      if (holdingBlaster) {
+        if (f === 1) {
+          rHandX = 14;
+          rHandY = -5;
+        } else {
+          lHandX = -14;
+          lHandY = -5;
+        }
+      }
+
       drawSkeleton('#0F172A', 8.5);
       drawSkeleton(r.color, 4.8);
+
+      // Cute Blaster Gun in front hand when unlocked
+      if (holdingBlaster) {
+        const gx = f === 1 ? rHandX : lHandX;
+        const gy = f === 1 ? rHandY : lHandY;
+        this.drawBlasterGun(ctx, gx, gy, f, r.gunAmmo);
+      }
 
       // Head & Accessory
       ctx.save();
@@ -1190,6 +1331,29 @@ export class RaceRenderer {
       ctx.fill();
       ctx.fillStyle = '#F8FAFC';
       ctx.fillText(label, r.x, tagY);
+    }
+
+    // Floating bouncing 1st-place leader star above the current leader!
+    if (isLeader) {
+      const bob = Math.sin(time * 7) * 2.5;
+      const ly = tagY - 24 + bob;
+      ctx.save();
+      ctx.translate(r.x, ly);
+      ctx.fillStyle = '#FACC15';
+      ctx.strokeStyle = '#0F172A';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(-7, 4);
+      ctx.lineTo(-8, -4);
+      ctx.lineTo(-3, 0);
+      ctx.lineTo(0, -6);
+      ctx.lineTo(3, 0);
+      ctx.lineTo(8, -4);
+      ctx.lineTo(7, 4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
     }
     ctx.restore();
   }
@@ -1302,6 +1466,67 @@ export class RaceRenderer {
       ctx.lineTo(7, -8);
       ctx.closePath();
       ctx.fill();
+      ctx.stroke();
+    } else if (r.accessory === 'tophat') {
+      // Classy dark top hat with colored ribbon
+      ctx.fillStyle = '#1E293B';
+      ctx.strokeStyle = '#0F172A';
+      ctx.lineWidth = 1.8;
+      ctx.fillRect(-11, -10, 22, 3.5);
+      ctx.strokeRect(-11, -10, 22, 3.5);
+      ctx.fillRect(-7, -21, 14, 11);
+      ctx.strokeRect(-7, -21, 14, 11);
+      ctx.fillStyle = r.color;
+      ctx.fillRect(-7, -13, 14, 3);
+    } else if (r.accessory === 'horns') {
+      // Cute curved mischief devil horns
+      ctx.fillStyle = '#F43F5E';
+      ctx.strokeStyle = '#0F172A';
+      ctx.lineWidth = 1.7;
+      for (const dir of [-1, 1]) {
+        ctx.beginPath();
+        ctx.moveTo(dir * 3.5, -8.5);
+        ctx.quadraticCurveTo(dir * 10, -13, dir * 8.5, -18.5);
+        ctx.quadraticCurveTo(dir * 5, -14, dir * 7.5, -7);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+    } else if (r.accessory === 'halo') {
+      // Bobbing glowing golden halo
+      const hover = Math.sin(time * 6 + r.slot) * 1.5;
+      ctx.strokeStyle = '#0F172A';
+      ctx.lineWidth = 4.6;
+      ctx.beginPath();
+      ctx.ellipse(0, -15 + hover, 8.5, 3, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = '#FACC15';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.ellipse(0, -15 + hover, 8.5, 3, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    } else if (r.accessory === 'sunglasses') {
+      // Cool retro sunglasses over the eyes
+      const sx = f * 2.2;
+      ctx.fillStyle = '#0F172A';
+      ctx.beginPath();
+      ctx.roundRect(sx - 7.5, -4, 6.5, 5, 1.5);
+      ctx.roundRect(sx + 1, -4, 6.5, 5, 1.5);
+      ctx.fill();
+      ctx.strokeStyle = '#0F172A';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(sx - 1, -2);
+      ctx.lineTo(sx + 1, -2);
+      ctx.stroke();
+      // White specular glint
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(sx - 6, -2.5);
+      ctx.lineTo(sx - 3.5, -0.5);
+      ctx.moveTo(sx + 2.5, -2.5);
+      ctx.lineTo(sx + 5, -0.5);
       ctx.stroke();
     }
   }

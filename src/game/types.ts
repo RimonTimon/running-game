@@ -1,10 +1,18 @@
-export type Language = 'bn' | 'en';
-
-export type GameMode = 'single' | 'local2p' | 'online';
+export type GameMode = 'single' | 'online';
 
 export type GameScreen = 'TITLE' | 'LOBBY' | 'PLAYING' | 'PAUSED' | 'FINISH';
 
-export type AccessoryType = 'headband' | 'propeller' | 'mohawk' | 'crown';
+export type AccessoryType =
+  | 'headband'
+  | 'propeller'
+  | 'mohawk'
+  | 'crown'
+  | 'tophat'
+  | 'horns'
+  | 'halo'
+  | 'sunglasses';
+
+export const MAX_PLAYERS = 8;
 
 export type PlatformKind = 'solid' | 'stair' | 'crumble' | 'boost' | 'moving' | 'start' | 'finish';
 
@@ -15,19 +23,17 @@ export interface PlatformDef {
   w: number;
   h: number;
   kind: PlatformKind;
-  // Optional moving platform config
   moveAxis?: 'x' | 'y';
   moveRange?: number;
   moveSpeed?: number;
   movePhase?: number;
-  // Optional speed boost direction
   boostDir?: 1 | -1;
 }
 
 export interface LadderDef {
   id: string;
   x: number;
-  y: number; // top Y
+  y: number;
   w: number;
   h: number;
 }
@@ -37,7 +43,7 @@ export interface TrampolineDef {
   x: number;
   y: number;
   w: number;
-  power: number; // upward velocity e.g. 880
+  power: number;
 }
 
 export interface PendulumDef {
@@ -46,7 +52,7 @@ export interface PendulumDef {
   pivotY: number;
   length: number;
   radius: number;
-  maxAngle: number; // radians
+  maxAngle: number;
   speed: number;
   phase: number;
 }
@@ -56,7 +62,7 @@ export interface SweeperDef {
   cx: number;
   cy: number;
   armLength: number;
-  speed: number; // radians/sec
+  speed: number;
   phase: number;
   doubleBar?: boolean;
 }
@@ -65,7 +71,7 @@ export interface PuncherDef {
   id: string;
   x: number;
   y: number;
-  dir: 1 | -1; // punches right or left
+  dir: 1 | -1;
   reach: number;
   period: number;
   phase: number;
@@ -84,15 +90,13 @@ export interface BarrelSpawnerDef {
 export interface CheckpointDef {
   id: string;
   x: number;
-  y: number; // ground surface Y
+  y: number;
 }
 
 export interface CourseDef {
   id: string;
   nameEn: string;
-  nameBn: string;
   descEn: string;
-  descBn: string;
   difficulty: 1 | 2 | 3;
   theme: 'skyline' | 'factory' | 'summit';
   spawnX: number;
@@ -117,6 +121,7 @@ export interface PlayerInput {
   down: boolean;
   jump: boolean;
   dive: boolean;
+  shoot: boolean;
 }
 
 export interface RagdollNode {
@@ -151,14 +156,25 @@ export interface BarrelRuntime {
   age: number;
 }
 
+export interface BulletRuntime {
+  id: number;
+  ownerId: string;
+  color: string;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  age: number;
+}
+
 export interface TrampolineRuntime {
   id: string;
-  compress: number; // 0..1 visual spring compression
+  compress: number;
 }
 
 export interface RacerState {
   id: string;
-  slot: number; // 0..3
+  slot: number; // 0..7
   name: string;
   color: string;
   accent: string;
@@ -179,6 +195,7 @@ export interface RacerState {
   jumpsLeft: number;
   prevJumpHeld: boolean;
   prevDiveHeld: boolean;
+  prevShootHeld: boolean;
   // Action states
   diveTimer: number;
   diveCooldown: number;
@@ -187,6 +204,11 @@ export interface RacerState {
   squashY: number;
   runCycle: number;
   climbCycle: number;
+  // Unlockable Blaster Gun ability (3 rapid shots -> hits cause 2.4s ragdoll!)
+  gunCharge: number; // 0..100
+  gunAmmo: number; // 0..3
+  gunCooldown: number; // delay between shots
+  maxReachedX: number;
   // Ragdoll state
   ragdoll: boolean;
   ragdollTimer: number;
@@ -211,6 +233,9 @@ export type GameEventKind =
   | 'boing'
   | 'bonk'
   | 'tackle'
+  | 'shoot'
+  | 'gun_hit'
+  | 'gun_unlock'
   | 'checkpoint'
   | 'finish'
   | 'splash'
@@ -240,6 +265,8 @@ export interface RaceWorld {
   trampolines: Record<string, TrampolineRuntime>;
   barrels: BarrelRuntime[];
   nextBarrelId: number;
+  bullets: BulletRuntime[];
+  nextBulletId: number;
   finishOrder: string[];
   finishClockAfterWinner: number;
   events: GameEvent[];
@@ -264,7 +291,6 @@ export interface RoomStatePayload {
   players: LobbyPlayerInfo[];
 }
 
-// Compact network snapshot for 30Hz online broadcasting
 export interface NetRacerSnap {
   id: string;
   slot: number;
@@ -286,9 +312,11 @@ export interface NetRacerSnap {
   climbCycle: number;
   squashX: number;
   squashY: number;
+  gunCharge: number;
+  gunAmmo: number;
   ragdoll: boolean;
   ragdollTimer: number;
-  ragdollNodes: number[]; // flattened [x0,y0,x1,y1,...] rounded to 1 decimal
+  ragdollNodes: number[];
   checkpointIndex: number;
   finished: boolean;
   finishTime: number | null;
@@ -305,19 +333,23 @@ export interface WorldSnapshot {
   crumbles: Array<{ id: string; state: 'intact' | 'shaking' | 'gone'; timer: number }>;
   trampolines: Array<{ id: string; compress: number }>;
   barrels: Array<{ id: number; x: number; y: number; radius: number; angle: number }>;
+  bullets: Array<{ id: number; color: string; x: number; y: number; vx: number; vy: number }>;
   finishOrder: string[];
   events: GameEvent[];
 }
 
 export const RACER_PRESETS: Array<{
   nameEn: string;
-  nameBn: string;
   color: string;
   accent: string;
   accessory: AccessoryType;
 }> = [
-  { nameEn: 'Red Ninja', nameBn: 'লাল নিনজা', color: '#EF4444', accent: '#FCA5A5', accessory: 'headband' },
-  { nameEn: 'Blue Turbo', nameBn: 'নীল টার্বো', color: '#2563EB', accent: '#93C5FD', accessory: 'propeller' },
-  { nameEn: 'Green Spike', nameBn: 'সবুজ স্পাইক', color: '#10B981', accent: '#6EE7B7', accessory: 'mohawk' },
-  { nameEn: 'Gold Champ', nameBn: 'সোনালী চ্যাম্প', color: '#F59E0B', accent: '#FDE68A', accessory: 'crown' },
+  { nameEn: 'Red Ninja', color: '#EF4444', accent: '#FCA5A5', accessory: 'headband' },
+  { nameEn: 'Blue Turbo', color: '#2563EB', accent: '#93C5FD', accessory: 'propeller' },
+  { nameEn: 'Green Spike', color: '#10B981', accent: '#6EE7B7', accessory: 'mohawk' },
+  { nameEn: 'Gold Champ', color: '#F59E0B', accent: '#FDE68A', accessory: 'crown' },
+  { nameEn: 'Violet Gent', color: '#8B5CF6', accent: '#DDD6FE', accessory: 'tophat' },
+  { nameEn: 'Coral Imp', color: '#F43F5E', accent: '#FDA4AF', accessory: 'horns' },
+  { nameEn: 'Cyan Angel', color: '#06B6D4', accent: '#A5F3FC', accessory: 'halo' },
+  { nameEn: 'Lime Shades', color: '#84CC16', accent: '#D9F99D', accessory: 'sunglasses' },
 ];

@@ -1,4 +1,4 @@
-import { Play, Users, Volume2, VolumeX, Gamepad2 } from 'lucide-react';
+import { Play, Users, Volume2, VolumeX } from 'lucide-react';
 import { COURSES } from '../game/courses.ts';
 import { UI } from '../game/i18n.ts';
 
@@ -9,7 +9,6 @@ interface TitleOverlayProps {
   onSelectCourse: (id: string) => void;
   onPlaySolo: () => void;
   onOpenMultiplayer: () => void;
-  onPlayLocal2P: () => void;
   bestTimes: Record<string, number>;
 }
 
@@ -20,7 +19,6 @@ export function TitleOverlay({
   onSelectCourse,
   onPlaySolo,
   onOpenMultiplayer,
-  onPlayLocal2P,
   bestTimes,
 }: TitleOverlayProps) {
   return (
@@ -119,26 +117,15 @@ export function TitleOverlay({
             <span>{UI.playSolo}</span>
           </button>
 
-          {/* Clean Secondary Multiplayer Row */}
-          <div className="grid grid-cols-2 gap-2 sm:gap-2.5">
-            <button
-              type="button"
-              onClick={onOpenMultiplayer}
-              className="py-2.5 sm:py-3 px-3 rounded-xl bg-white hover:bg-sky-50 active:translate-y-0.5 text-slate-900 font-bold text-xs sm:text-sm border-2 border-slate-900 shadow-[0_4px_0_#0f172a] transition-all flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer whitespace-nowrap"
-            >
-              <Users className="w-4 h-4 text-sky-600 shrink-0" />
-              <span className="truncate">{UI.playFriends}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={onPlayLocal2P}
-              className="py-2.5 sm:py-3 px-3 rounded-xl bg-white hover:bg-amber-50 active:translate-y-0.5 text-slate-900 font-bold text-xs sm:text-sm border-2 border-slate-900 shadow-[0_4px_0_#0f172a] transition-all flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer whitespace-nowrap"
-            >
-              <Gamepad2 className="w-4 h-4 text-amber-600 shrink-0" />
-              <span className="truncate">{UI.playLocal2P}</span>
-            </button>
-          </div>
+          {/* Clean Secondary Friends Multiplayer Button */}
+          <button
+            type="button"
+            onClick={onOpenMultiplayer}
+            className="w-full py-3 px-4 rounded-xl bg-white hover:bg-sky-50 active:translate-y-0.5 text-slate-900 font-display font-bold text-sm sm:text-base border-2 border-slate-900 shadow-[0_4px_0_#0f172a] transition-all flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
+          >
+            <Users className="w-4 h-4 sm:w-5 sm:h-5 text-sky-600 shrink-0" />
+            <span>{UI.playFriends}</span>
+          </button>
 
           {bestTimes[courseId] !== undefined && (
             <div className="text-center">

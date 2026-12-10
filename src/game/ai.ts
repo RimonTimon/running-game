@@ -20,6 +20,7 @@ export function computeAiInput(
     down: false,
     jump: false,
     dive: false,
+    shoot: false,
   };
 
   if (racer.finished || racer.ragdoll || world.phase !== 'racing') {
@@ -174,7 +175,19 @@ export function computeAiInput(
     }
   }
 
-  // 7. Playful dive-tackle when right behind another racer on solid ground!
+  // 7. Playful dive-tackle or blaster shot at rivals ahead!
+  if (racer.gunAmmo > 0 && racer.gunCooldown <= 0 && !racer.onLadder) {
+    for (const other of world.racers) {
+      if (other.id === racer.id || other.ragdoll || other.finished || other.invulnTimer > 0) continue;
+      const dx = other.x - racer.x;
+      const dy = Math.abs(other.y - racer.y);
+      if (dx > 50 && dx < 330 && dy < 44 && Math.sin(world.time * 5.2 + racer.slot * 1.7) > 0.65) {
+        input.shoot = true;
+        break;
+      }
+    }
+  }
+
   if (racer.grounded && racer.diveCooldown <= 0 && hasGroundAhead && racer.aiSkill > 0.55) {
     for (const other of world.racers) {
       if (other.id === racer.id || other.ragdoll || other.finished) continue;

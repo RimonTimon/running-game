@@ -2,6 +2,7 @@ import type { DataConnection, Peer } from 'peerjs';
 import { COURSES } from './courses.ts';
 import { buildWorldSnapshot, createRaceWorld, stepRaceWorld } from './engine.ts';
 import {
+  MAX_PLAYERS,
   RACER_PRESETS,
   type GameEvent,
   type LobbyPlayerInfo,
@@ -29,7 +30,7 @@ interface P2PGuest {
 }
 
 function emptyInput(): PlayerInput {
-  return { left: false, right: false, up: false, down: false, jump: false, dive: false };
+  return { left: false, right: false, up: false, down: false, jump: false, dive: false, shoot: false };
 }
 
 function generateRoomCode(): string {
@@ -305,7 +306,7 @@ export class MultiplayerClient {
       return;
     }
 
-    const key = `${input.left ? 1 : 0}${input.right ? 1 : 0}${input.up ? 1 : 0}${input.down ? 1 : 0}${input.jump ? 1 : 0}${input.dive ? 1 : 0}`;
+    const key = `${input.left ? 1 : 0}${input.right ? 1 : 0}${input.up ? 1 : 0}${input.down ? 1 : 0}${input.jump ? 1 : 0}${input.dive ? 1 : 0}${input.shoot ? 1 : 0}`;
     const now = performance.now();
     if (key === this.lastInputKey && now - this.lastInputSentAt < 140) {
       return;
@@ -321,6 +322,7 @@ export class MultiplayerClient {
       down: input.down,
       jump: input.jump,
       dive: input.dive,
+      shoot: input.shoot,
     };
 
     if (this.transport === 'ws') {
@@ -361,8 +363,8 @@ export class MultiplayerClient {
       conn.on('data', (raw) => {
         const msg = raw as Record<string, unknown>;
         if (msg.type === 'p2p:hello') {
-          if (this.p2pGuests.size >= 3) {
-            conn.send({ type: 'room:error', message: 'Room is full (max 4 players).' });
+          if (this.p2pGuests.size >= MAX_PLAYERS - 1) {
+            conn.send({ type: 'room:error', message: `Room is full (max ${MAX_PLAYERS} players).` });
             window.setTimeout(() => conn.close(), 150);
             return;
           }
@@ -374,7 +376,7 @@ export class MultiplayerClient {
 
           const usedSlots = new Set<number>([0, ...Array.from(this.p2pGuests.values()).map((g) => g.slot)]);
           let slot = 1;
-          for (let s = 1; s < 4; s++) {
+          for (let s = 1; s < MAX_PLAYERS; s++) {
             if (!usedSlots.has(s)) {
               slot = s;
               break;
@@ -406,6 +408,7 @@ export class MultiplayerClient {
               down: Boolean(msg.down),
               jump: Boolean(msg.jump),
               dive: Boolean(msg.dive),
+              shoot: Boolean(msg.shoot),
             };
           }
         }
@@ -540,10 +543,12 @@ export class MultiplayerClient {
     }
 
     if (this.p2pFillBots) {
-      for (let s = 0; s < 4; s++) {
+      const targetCount = Math.max(6, specs.length);
+      for (let s = 0; s < MAX_PLAYERS && specs.length < targetCount; s++) {
         if (!usedSlots.has(s)) {
           const preset = RACER_PRESETS[s % RACER_PRESETS.length];
           specs.push({ id: `bot_${s}`, slot: s, name: `${preset.nameEn} (AI)`, isBot: true });
+          usedSlots.add(s);
         }
       }
     }
