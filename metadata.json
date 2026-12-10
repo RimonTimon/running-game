@@ -1,0 +1,8 @@
+{
+  "name": "Wobble Dash — 2D Ragdoll Stickman Race",
+  "description": "Real-time 2D physics stickman ragdoll obstacle race with stairs, ladders, chaotic traps, single-player AI rivals, and live multiplayer rooms.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
