@@ -46,9 +46,23 @@ function peerIdForRoom(code: string): string {
   return `wobbledash-room-${code.toUpperCase()}`;
 }
 
+const P2P_PEER_OPTIONS = {
+  debug: 0,
+  pingInterval: 5000,
+  config: {
+    iceServers: [
+      { urls: 'stun:stun.l.google.com:19302' },
+      { urls: 'stun:stun1.l.google.com:19302' },
+      { urls: 'stun:stun2.l.google.com:19302' },
+      { urls: 'stun:stun.cloudflare.com:3478' },
+    ],
+  },
+};
+
 export class MultiplayerClient {
   private callbacks: NetworkCallbacks;
   private transport: 'unknown' | 'ws' | 'p2p' = 'unknown';
+  private connectPromise: Promise<void> | null = null;
 
   // WebSocket transport state
   private ws: WebSocket | null = null;
@@ -68,6 +82,8 @@ export class MultiplayerClient {
   private p2pGuests = new Map<string, P2PGuest>();
   private p2pWorld: RaceWorld | null = null;
   private p2pLoopId: number | null = null;
+  private p2pReconnectTimer: number | null = null;
+  private p2pJoinTimer: number | null = null;
   private p2pTick = 0;
   private p2pPendingEvents: GameEvent[] = [];
 
@@ -91,26 +107,37 @@ export class MultiplayerClient {
       this.callbacks.onConnectionChange?.(true);
       return;
     }
+    if (this.connectPromise) {
+      return this.connectPromise;
+    }
 
-    // Fast probe: use /ws if backend server exists, otherwise switch seamlessly to serverless WebRTC P2P (Cloudflare Pages)
-    const hasWsServer = await this.probeBackendHealth();
-    if (this.manualClose) return;
+    // Probe /api/health: use native /ws server when present, otherwise switch seamlessly to serverless WebRTC P2P
+    this.connectPromise = (async () => {
+      const hasWsServer = await this.probeBackendHealth();
+      if (this.manualClose) return;
 
-    if (hasWsServer) {
-      this.transport = 'ws';
-      this.connectWebSocket();
-    } else {
-      this.transport = 'p2p';
-      this.connected = true;
-      this.callbacks.onConnectionChange?.(true);
+      if (hasWsServer) {
+        this.transport = 'ws';
+        this.connectWebSocket();
+      } else {
+        this.transport = 'p2p';
+        this.connected = true;
+        this.callbacks.onConnectionChange?.(true);
+      }
+    })();
+
+    try {
+      await this.connectPromise;
+    } finally {
+      this.connectPromise = null;
     }
   }
 
   private async probeBackendHealth(): Promise<boolean> {
     const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 900);
+    const timer = window.setTimeout(() => controller.abort(), 2500);
     try {
-      const res = await fetch('/api/health', { signal: controller.signal });
+      const res = await fetch('/api/health', { signal: controller.signal, cache: 'no-store' });
       if (!res.ok) return false;
       const ct = res.headers.get('content-type') || '';
       if (!ct.includes('application/json')) return false;
@@ -200,6 +227,14 @@ export class MultiplayerClient {
       window.clearInterval(this.p2pLoopId);
       this.p2pLoopId = null;
     }
+    if (this.p2pReconnectTimer !== null) {
+      window.clearTimeout(this.p2pReconnectTimer);
+      this.p2pReconnectTimer = null;
+    }
+    if (this.p2pJoinTimer !== null) {
+      window.clearTimeout(this.p2pJoinTimer);
+      this.p2pJoinTimer = null;
+    }
     for (const g of this.p2pGuests.values()) {
       try {
         g.conn.close();
@@ -217,12 +252,13 @@ export class MultiplayerClient {
       this.hostConn = null;
     }
     if (this.peer) {
+      const oldPeer = this.peer;
+      this.peer = null;
       try {
-        this.peer.destroy();
+        oldPeer.destroy();
       } catch {
         // Ignore destroy errors
       }
-      this.peer = null;
     }
     this.isP2PHost = false;
     this.p2pWorld = null;
@@ -240,7 +276,10 @@ export class MultiplayerClient {
   // PUBLIC MULTIPLAYER ACTIONS (Works identically on WS & Serverless P2P)
   // =========================================================================
 
-  createRoom(name: string, courseId: string) {
+  async createRoom(name: string, courseId: string) {
+    if (this.transport === 'unknown') {
+      await this.connect();
+    }
     if (this.transport === 'ws') {
       this.sendWs({ type: 'room:create', name, courseId });
       return;
@@ -248,7 +287,10 @@ export class MultiplayerClient {
     this.createP2PRoom(name, courseId);
   }
 
-  joinRoom(code: string, name: string) {
+  async joinRoom(code: string, name: string) {
+    if (this.transport === 'unknown') {
+      await this.connect();
+    }
     const cleanCode = code.toUpperCase().trim();
     if (this.transport === 'ws') {
       this.sendWs({ type: 'room:join', code: cleanCode, name });
@@ -336,7 +378,7 @@ export class MultiplayerClient {
   // SERVERLESS WEBRTC P2P IMPLEMENTATION (Zero Backend / Zero API Keys)
   // =========================================================================
 
-  private async createP2PRoom(name: string, courseId: string) {
+  private async createP2PRoom(name: string, courseId: string, retryAttempt = 0) {
     this.cleanupP2P();
     const { Peer } = await import('peerjs');
     const code = generateRoomCode();
@@ -350,17 +392,50 @@ export class MultiplayerClient {
     this.p2pHostName = name.trim().slice(0, 14) || 'Host';
     this.p2pHostInput = emptyInput();
 
-    const peer = new Peer(hostPeerId, { debug: 0 });
+    const peer = new Peer(hostPeerId, P2P_PEER_OPTIONS);
     this.peer = peer;
 
+    let hasOpened = false;
+    let signalingRetries = 0;
+
+    const scheduleSignalingReconnect = () => {
+      if (this.peer !== peer || peer.destroyed || signalingRetries >= 10) return;
+      if (this.p2pReconnectTimer !== null) return;
+      signalingRetries += 1;
+      const delay = Math.min(8000, 1000 * signalingRetries);
+      this.p2pReconnectTimer = window.setTimeout(() => {
+        this.p2pReconnectTimer = null;
+        if (this.peer !== peer || peer.destroyed) return;
+        if (peer.disconnected) {
+          try {
+            peer.reconnect();
+          } catch {
+            // Will retry on next disconnect/error
+          }
+        }
+      }, delay);
+    };
+
     peer.on('open', () => {
+      if (this.peer !== peer) return;
+      hasOpened = true;
+      signalingRetries = 0;
       this.playerId = 'p2p_host';
       this.callbacks.onWelcome?.('p2p_host');
       this.broadcastP2PRoomState();
     });
 
+    peer.on('disconnected', () => {
+      if (this.peer !== peer) return;
+      // Keep the room silently alive on the signaling server so friends can keep joining!
+      scheduleSignalingReconnect();
+    });
+
     peer.on('connection', (conn) => {
+      if (this.peer !== peer) return;
+
       conn.on('data', (raw) => {
+        if (this.peer !== peer) return;
         const msg = raw as Record<string, unknown>;
         if (msg.type === 'p2p:hello') {
           if (this.p2pGuests.size >= MAX_PLAYERS - 1) {
@@ -414,7 +489,8 @@ export class MultiplayerClient {
         }
       });
 
-      conn.on('close', () => {
+      const handleGuestGone = () => {
+        if (this.peer !== peer) return;
         const guest = this.p2pGuests.get(conn.peer);
         if (!guest) return;
         this.p2pGuests.delete(conn.peer);
@@ -426,16 +502,33 @@ export class MultiplayerClient {
           }
         }
         this.broadcastP2PRoomState();
-      });
+      };
+
+      conn.on('close', handleGuestGone);
+      conn.on('error', handleGuestGone);
     });
 
     peer.on('error', (err) => {
-      if (err.type === 'unavailable-id') {
-        // Rare collision on 4-letter code: retry with a new code
-        this.createP2PRoom(name, courseId);
+      if (this.peer !== peer) return;
+      if (err.type === 'unavailable-id' && !hasOpened && retryAttempt < 3) {
+        // Rare collision on 4-letter code: retry with a fresh code
+        this.createP2PRoom(name, courseId, retryAttempt + 1);
         return;
       }
-      this.callbacks.onRoomError?.('Could not open P2P room. Please retry.');
+      // Once the room is already open, signaling hiccups shouldn't kick the host or show a scary error
+      if (hasOpened) {
+        scheduleSignalingReconnect();
+        return;
+      }
+      if (retryAttempt < 1) {
+        window.setTimeout(() => {
+          if (this.peer === peer) {
+            this.createP2PRoom(name, courseId, retryAttempt + 1);
+          }
+        }, 1200);
+        return;
+      }
+      this.callbacks.onRoomError?.('Could not open room right now. Please tap Create Room again.');
     });
   }
 
@@ -446,29 +539,73 @@ export class MultiplayerClient {
     }
     this.cleanupP2P();
     const { Peer } = await import('peerjs');
-    const peer = new Peer({ debug: 0 });
+    const peer = new Peer(P2P_PEER_OPTIONS);
     this.peer = peer;
 
+    let connOpened = false;
+
+    this.p2pJoinTimer = window.setTimeout(() => {
+      this.p2pJoinTimer = null;
+      if (this.peer !== peer || connOpened) return;
+      this.callbacks.onRoomError?.(`Could not reach room ${code}. Check the code or ask the host to recreate it.`);
+      this.cleanupP2P();
+    }, 12000);
+
     peer.on('open', () => {
+      if (this.peer !== peer) return;
       const conn = peer.connect(peerIdForRoom(code), { reliable: true });
       this.hostConn = conn;
 
       conn.on('open', () => {
+        if (this.peer !== peer) return;
+        connOpened = true;
+        if (this.p2pJoinTimer !== null) {
+          window.clearTimeout(this.p2pJoinTimer);
+          this.p2pJoinTimer = null;
+        }
         conn.send({ type: 'p2p:hello', name: name.trim().slice(0, 14) || 'Runner' });
       });
 
       conn.on('data', (raw) => {
+        if (this.peer !== peer) return;
         if (raw && typeof raw === 'object') {
           this.handleIncomingMessage(raw as Record<string, unknown>);
         }
       });
 
       conn.on('close', () => {
-        this.callbacks.onRoomError?.('Host closed the room.');
+        if (this.peer !== peer) return;
+        if (connOpened) {
+          this.callbacks.onRoomError?.('Host closed the room.');
+        }
+      });
+
+      conn.on('error', () => {
+        if (this.peer !== peer || connOpened) return;
+        this.callbacks.onRoomError?.(`Could not connect to room ${code}. Please try again.`);
       });
     });
 
+    peer.on('disconnected', () => {
+      if (this.peer !== peer) return;
+      // Once connected directly to host over WebRTC, signaling disconnect does not affect gameplay
+      if (!connOpened && !peer.destroyed) {
+        try {
+          peer.reconnect();
+        } catch {
+          // Handled by join timeout if unreachable
+        }
+      }
+    });
+
     peer.on('error', (err) => {
+      if (this.peer !== peer) return;
+      // Ignore signaling errors once the direct WebRTC P2P connection to host is active
+      if (connOpened) return;
+      if (this.p2pJoinTimer !== null) {
+        window.clearTimeout(this.p2pJoinTimer);
+        this.p2pJoinTimer = null;
+      }
       if (err.type === 'peer-unavailable') {
         this.callbacks.onRoomError?.(`Room ${code} not found. Check the code and try again.`);
       } else {

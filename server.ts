@@ -334,6 +334,19 @@ async function startServer() {
       }
     }
 
+    // Keep idle WebSocket connections alive behind Cloud Run / reverse proxies (every 25s)
+    if (cleanupCounter % 1500 === 0) {
+      for (const c of clients.values()) {
+        if (c.ws.readyState === WebSocket.OPEN) {
+          try {
+            c.ws.ping();
+          } catch {
+            // Ignore closed socket
+          }
+        }
+      }
+    }
+
     if (rooms.size === 0) return;
 
     for (const room of rooms.values()) {
