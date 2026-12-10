@@ -7,6 +7,7 @@ import { RacerAvatar } from './RacerAvatar.tsx';
 
 interface LobbyModalProps {
   connected: boolean;
+  busyAction: 'create' | 'join' | null;
   playerId: string | null;
   playerName: string;
   onChangePlayerName: (name: string) => void;
@@ -22,6 +23,7 @@ interface LobbyModalProps {
 
 export function LobbyModal({
   connected,
+  busyAction,
   playerId,
   playerName,
   onChangePlayerName,
@@ -79,18 +81,18 @@ export function LobbyModal({
           <div className="space-y-3.5">
             <button
               type="button"
-              disabled={!connected}
+              disabled={!connected || busyAction !== null}
               onClick={onCreateRoom}
               className="w-full flex items-center justify-center gap-2 py-3.5 px-4 rounded-xl bg-emerald-400 hover:bg-emerald-300 disabled:opacity-50 text-slate-950 font-display font-extrabold text-base border-2 border-slate-900 shadow-[0_4px_0_#0f172a] active:translate-y-0.5 cursor-pointer whitespace-nowrap"
             >
               <Plus className="w-5 h-5" />
-              <span>{UI.createRoom}</span>
+              <span>{busyAction === 'create' ? UI.connecting : UI.createRoom}</span>
             </button>
 
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                if (joinCode.trim().length === 4) {
+                if (busyAction === null && joinCode.trim().length === 4) {
                   onJoinRoom(joinCode);
                 }
               }}
@@ -99,19 +101,20 @@ export function LobbyModal({
               <input
                 type="text"
                 maxLength={4}
+                disabled={busyAction !== null}
                 value={joinCode}
                 onChange={(e) => setJoinCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
                 placeholder={UI.enterCode}
                 aria-label={UI.roomCode}
-                className="flex-1 min-w-0 px-3 py-3 rounded-xl border-2 border-slate-900 font-mono-num font-extrabold text-center text-lg uppercase tracking-[0.25em] focus:outline-none focus:ring-2 focus:ring-sky-500"
+                className="flex-1 min-w-0 px-3 py-3 rounded-xl border-2 border-slate-900 font-mono-num font-extrabold text-center text-lg uppercase tracking-[0.25em] focus:outline-none focus:ring-2 focus:ring-sky-500 disabled:opacity-60"
               />
               <button
                 type="submit"
-                disabled={!connected || joinCode.trim().length !== 4}
+                disabled={!connected || busyAction !== null || joinCode.trim().length !== 4}
                 className="px-4 sm:px-5 py-3 rounded-xl bg-sky-500 hover:bg-sky-400 disabled:opacity-40 text-white font-display font-bold border-2 border-slate-900 shadow-[0_4px_0_#0f172a] active:translate-y-0.5 cursor-pointer shrink-0 flex items-center gap-1.5 whitespace-nowrap"
               >
                 <LogIn className="w-4 h-4" />
-                <span>{UI.joinRoom}</span>
+                <span>{busyAction === 'join' ? UI.connecting : UI.joinRoom}</span>
               </button>
             </form>
 

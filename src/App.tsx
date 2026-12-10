@@ -99,6 +99,7 @@ export default function App() {
   const [playerName, setPlayerName] = useState<string>(loadDefaultNickname);
   const [room, setRoom] = useState<RoomStatePayload | null>(null);
   const [roomError, setRoomError] = useState<string | null>(null);
+  const [lobbyBusy, setLobbyBusy] = useState<'create' | 'join' | null>(null);
 
   const [hud, setHud] = useState<HudSnapshot>({
     courseName: COURSES[0].nameEn,
@@ -252,6 +253,7 @@ export default function App() {
         if (conn && pendingRoomCodeRef.current) {
           const code = pendingRoomCodeRef.current;
           pendingRoomCodeRef.current = null;
+          setLobbyBusy('join');
           client.joinRoom(code, playerNameRef.current || 'Runner');
         }
       },
@@ -259,6 +261,7 @@ export default function App() {
         setNetPlayerId(pid);
       },
       onRoomState: (rm) => {
+        setLobbyBusy(null);
         setRoom(rm);
         setRoomError(null);
         setCourseId(rm.courseId);
@@ -268,6 +271,7 @@ export default function App() {
         }
       },
       onRoomError: (msg) => {
+        setLobbyBusy(null);
         setRoomError(msg);
       },
       onRaceStart: (cId, pid, snap) => {
@@ -569,16 +573,19 @@ export default function App() {
 
   const handleCreateRoom = () => {
     setRoomError(null);
+    setLobbyBusy('create');
     netRef.current?.createRoom(playerName.trim() || 'Runner', courseId);
   };
 
   const handleJoinRoom = (code: string) => {
     setRoomError(null);
+    setLobbyBusy('join');
     netRef.current?.joinRoom(code, playerName.trim() || 'Runner');
   };
 
   const handleLeaveRoom = () => {
     netRef.current?.leaveRoom();
+    setLobbyBusy(null);
     setRoom(null);
     setRoomError(null);
     if (window.location.search.includes('room=')) {
@@ -639,6 +646,7 @@ export default function App() {
       {screen === 'LOBBY' && (
         <LobbyModal
           connected={netConnected}
+          busyAction={lobbyBusy}
           playerId={netPlayerId}
           playerName={playerName}
           onChangePlayerName={setPlayerName}
@@ -650,6 +658,7 @@ export default function App() {
           onUpdateConfig={(cId, bots) => netRef.current?.updateRoomConfig(cId, bots)}
           onStartRace={() => netRef.current?.startRace()}
           onBack={() => {
+            setLobbyBusy(null);
             setScreen('TITLE');
             screenRef.current = 'TITLE';
           }}
